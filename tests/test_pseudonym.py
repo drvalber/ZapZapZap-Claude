@@ -39,3 +39,19 @@ def test_fill_name():
     assert fill_name("Oi {nome}, tudo bem?", "5511988887777") == "Oi, tudo bem?"
     assert fill_name("Olá, {nome}!", "😀  ana  paula") == "Olá, ana!"
     assert fill_name("Sem nome", "Maria") == "Sem nome"
+
+
+@pytest.mark.parametrize("draft,expected", [
+    ("Oi {nome} tudo bem?", "Oi tudo bem?"),
+    ("Bom dia {nome} como vai", "Bom dia como vai"),
+    ("Olá, {nome}, tudo bem?", "Olá, tudo bem?"),
+    ("Olá, {nome}! Tudo bem?", "Olá! Tudo bem?"),
+    ("{nome}, tudo bem?", "Tudo bem?"),
+    ("Oi {nome}, tudo bem?", "Oi, tudo bem?"),
+])
+def test_fill_name_phone_title_spacing(draft, expected):
+    assert fill_name(draft, "+55 11 98888-7777") == expected
+
+
+def test_scrub_unicode_dashes():
+    assert scrub("11 98888\u20117777 e 11 98888\u20137777") == "[número] e [número]"

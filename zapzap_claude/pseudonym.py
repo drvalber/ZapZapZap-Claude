@@ -4,7 +4,7 @@ import re
 from .models import ChatRef
 
 # 8+ dígitos, com espaços, traços, pontos, parênteses ou + entre eles
-_PHONE = re.compile(r"(?<!\d)[+(]?\d(?:[\s\-().]*\d){7,}")
+_PHONE = re.compile(r"(?<!\d)[+(]?\d(?:[\s\-().‑–]*\d){7,}")
 _NOME = re.compile(r"(,?)[ \t]*\{nome\}[ \t]*(,?)")
 _PHONE_TITLE = re.compile(r"[\d\s+\-().]+")
 
@@ -50,9 +50,14 @@ def fill_name(draft: str, title: str) -> str:
         return draft.replace("{nome}", name)
 
     def drop(m: re.Match) -> str:
-        lead, trail = m.group(1), m.group(2)
-        # "Oi {nome}, tudo" -> "Oi, tudo"; "Olá, {nome}!" -> "Olá!"
-        return "," if trail and not lead and m.start() > 0 else ""
+        trail = m.group(2)
+        rest = m.string[m.end():]
+        if m.start() == 0:
+            return ""
+        if trail:  # "Oi {nome}, tudo" -> "Oi, tudo"; "Olá, {nome}, tudo" -> "Olá, tudo"
+            return ","
+        # "Olá, {nome}!" -> "Olá!"; "Oi {nome} tudo" -> "Oi tudo"
+        return "" if not rest or rest[0] in "!?.;:" else " "
 
     out = _NOME.sub(drop, draft).strip()
     out = re.sub(r"\s{2,}", " ", out)

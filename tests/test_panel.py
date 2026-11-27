@@ -68,7 +68,10 @@ class Fakes:
 
     def prepare(self, item, bridges, personal, disclaimers, knowledge, today):
         self.prepare_calls.append(item.ref.title)
-        return self.prepare_result.get(item.ref.title, Prepared(item.draft, "5511999", False))
+        res = self.prepare_result.get(item.ref.title, Prepared(item.draft, "5511999", False))
+        if isinstance(res, Exception):
+            raise res
+        return res
 
     def send(self, prepared, final_text, item, bridges, disclaimers, today):
         self.send_btn_enabled_during_send = self.panel.send_btn.isEnabled()
@@ -185,6 +188,10 @@ def test_sequence_advances_after_send_and_skip(qtbot, panel_with_fakes, fakes):
     p.send_btn.click()  # Ana enviada -> Bia
     assert p.current.ref.title == "Bia"
     assert "Ana" not in titles(p)
+    sec = p.queue.topLevelItem(0)
+    assert sec.text(0) == "Simples (2)"
+    assert [sec.child(k).text(0).split(" ·")[0] for k in range(sec.childCount())] == ["Bia", "Caio"]
+    assert p.queue.currentItem() is p.tree_item_for(p.current)
     p.skip_btn.click()  # Bia pulada -> Caio
     assert fakes.skip_calls == ["Bia"]
     assert p.current.ref.title == "Caio"
@@ -199,11 +206,102 @@ def test_send_refused_keeps_item(qtbot, panel_with_fakes, fakes):
     p = panel_with_fakes
     do_triage(qtbot, p)
     select(p, "Ana")
-    fakes.send_result = Refused("conversa mudou: refaça a sugestão", retriage=True)
+    fakes.send_result = Refused("não enviado: falhou")
     p.send_btn.click()
     assert "Ana" in titles(p)
-    assert "conversa mudou" in p.status.text()
+    assert "não enviado: falhou" in p.status.text()
     assert fakes.close_calls == []
+    assert len(fakes.triage_calls) == 1
+
+
+def test_send_refused_retriage_reopens_new_suggestion(qtbot, panel_with_fakes, fakes):
+    p = panel_with_fakes
+    do_triage(qtbot, p)
+    select(p, "Ana")
+    p.editor.setPlainText("meu texto")
+    fakes.send_result = Refused("conversa mudou: refaça a sugestão", retriage=True)
+    fakes.groups["Ana"] = "rascunho"
+    p.send_btn.click()
+    qtbot.waitUntil(lambda: not p.busy and p.current is not None, timeout=5000)
+    assert [c.title for c in fakes.triage_calls[-1]] == ["Ana"]
+    assert fakes.prepare_calls == ["Ana", "Ana"]
+    assert p.current.ref.title == "Ana" and p.current.group == "rascunho"
+    assert p.editor.toPlainText() == "Olá Ana"
+    assert "conversa mudou" in p.status.text()
+    assert "substituído" in p.status.text()
+    assert len(fakes.send_calls) == 1
+
+
+def test_click_current_item_reopens_after_refusal(qtbot, panel_with_fakes, fakes):
+    p = panel_with_fakes
+    do_triage(qtbot, p)
+    fakes.prepare_result["Bia"] = Refused("não consegui abrir a conversa; responda manualmente")
+    select(p, "Bia")
+    p.queue.itemClicked.emit(p.queue.currentItem(), 0)  # o mesmo clique que mudou o item
+    assert fakes.prepare_calls == ["Bia"]
+    del fakes.prepare_result["Bia"]
+    p.queue.itemClicked.emit(p.queue.currentItem(), 0)
+    assert fakes.prepare_calls == ["Bia", "Bia"]
+    assert p.editor.toPlainText() == "Olá Bia"
+    p.queue.itemClicked.emit(p.queue.currentItem(), 0)  # já preparado: não reabre
+    assert fakes.prepare_calls == ["Bia", "Bia"]
+
+
+def test_retriage_keeps_item_when_account_unavailable(qtbot, make_panel, fakes):
+    bridges = [FakeBridge(chats=[chat("Ana"), chat("Bia")]), FakeBridge(), FakeBridge()]
+    p = make_panel(bridges)
+    do_triage(qtbot, p)
+    fakes.prepare_result["Bia"] = Refused("conversa mudou: refaça a sugestão", retriage=True)
+    bridges[0].state = "loading"
+    select(p, "Bia")
+    qtbot.waitUntil(lambda: not p.busy, timeout=5000)
+    assert "Bia" in titles(p)
+    assert "Conta 1: não conectada" in p.status.text()
+    assert "não está mais não lida" not in p.status.text()
+    assert len(fakes.triage_calls) == 1
+
+
+def test_prepare_exception_clears_busy(qtbot, panel_with_fakes, fakes):
+    p = panel_with_fakes
+    do_triage(qtbot, p)
+    fakes.prepare_result["Bia"] = RuntimeError("conteúdo da conversa")
+    select(p, "Bia")
+    assert not p.busy
+    assert "erro inesperado" in p.status.text()
+    assert "conteúdo da conversa" not in p.status.text()
+    assert p.triage_btn.isEnabled()
+
+
+def test_sequence_survives_prepare_refusal(qtbot, panel_with_fakes, fakes):
+    p = panel_with_fakes
+    do_triage(qtbot, p)
+    fakes.prepare_result["Bia"] = Refused("contato não encontrado na lista")
+    p.sequence_btn.click()
+    p.skip_btn.click()  # Ana -> Bia (recusada)
+    assert p.current.ref.title == "Bia" and p.sequence
+    p.skip_btn.click()  # Bia -> Caio
+    assert p.current.ref.title == "Caio"
+
+
+def test_manual_item_open_hint(qtbot, panel_with_fakes, fakes):
+    fakes.groups["Caio"] = "manual"
+    p = panel_with_fakes
+    do_triage(qtbot, p)
+    select(p, "Caio")
+    assert "Conversa aberta — se não responder agora, clique Pular para manter como não lida." in p.status.text()
+
+
+def test_excepthook_shows_message_without_content(monkeypatch, capsys):
+    import zapzap_claude.__main__ as m
+    shown = []
+    monkeypatch.setattr(m.QMessageBox, "critical", lambda *a: shown.append(a))
+    try:
+        raise ValueError("conteúdo secreto do paciente")
+    except ValueError as e:
+        m.excepthook(type(e), e, e.__traceback__)
+    assert len(shown) == 1
+    assert "ValueError" in shown[0][2] and "secreto" not in shown[0][2]
+    assert "secreto" not in capsys.readouterr().err
 
 
 def test_close_others_notes_shown(qtbot, panel_with_fakes, fakes):

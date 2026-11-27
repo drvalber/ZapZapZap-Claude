@@ -110,3 +110,10 @@ def test_prompt_lists_media_values_used_by_bridge():
     for v in ("`imagem`", "`audio`", "`video`", "`documento`", "`figurinha`"):
         assert v in text
     assert "foto" not in text
+
+
+def test_prompt_has_no_clinical_advice_and_name_rules():
+    from zapzap_claude.claude_client import load_system_prompt
+    p = load_system_prompt()
+    assert "NÃO trazem nenhuma orientação clínica" in p
+    assert "`contato_salvo`" in p and "`so_um_nome` ou `sem_nome`" in p

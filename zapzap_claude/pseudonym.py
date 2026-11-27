@@ -13,6 +13,21 @@ def scrub(text: str) -> str:
     return _PHONE.sub("[número]", text)
 
 
+_SAVED_RANK = {"sem_nome": 0, "so_um_nome": 1, "nome_e_sobrenome": 2}
+
+
+def saved_name_kind(title: str) -> str:
+    """Como o contato está salvo, SEM revelar o nome: "sem_nome" (só o número),
+    "so_um_nome" ou "nome_e_sobrenome". O Claude usa isso para decidir se pede o nome completo."""
+    stripped = title.strip()
+    if not stripped or _PHONE_TITLE.fullmatch(stripped):
+        return "sem_nome"
+    words = [w for w in stripped.split() if any(c.isalpha() for c in w)]
+    if not words:
+        return "sem_nome"
+    return "so_um_nome" if len(words) == 1 else "nome_e_sobrenome"
+
+
 def build_payload(people: list[list[ChatRef]]) -> tuple[list[dict], dict[str, list[ChatRef]]]:
     payload: list[dict] = []
     mapping: dict[str, list[ChatRef]] = {}
@@ -21,6 +36,7 @@ def build_payload(people: list[list[ChatRef]]) -> tuple[list[dict], dict[str, li
         mapping[pid] = refs
         payload.append({
             "id": pid,
+            "contato_salvo": max((saved_name_kind(r.title) for r in refs), key=_SAVED_RANK.__getitem__),
             "mensagens": [
                 {"conta": f"Conta {r.account + 1}", "previa": scrub(r.preview),
                  "midia": r.media, "nao_lidas": r.unread}

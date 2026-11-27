@@ -55,3 +55,19 @@ def test_fill_name_phone_title_spacing(draft, expected):
 
 def test_scrub_unicode_dashes():
     assert scrub("11 98888\u20117777 e 11 98888\u20137777") == "[número] e [número]"
+
+
+def test_payload_says_how_the_contact_is_saved_without_the_name():
+    """O Claude não vê o nome, mas precisa saber se deve pedir nome completo."""
+    import json
+    people = [
+        [ChatRef(0, "Maria Souza", "oi", "10:00", 1, False, None)],
+        [ChatRef(0, "Maria", "oi", "10:00", 1, False, None)],
+        [ChatRef(1, "+55 27 99999-0000", "oi", "10:00", 1, False, None)],
+        # mesma pessoa em 2 contas: vale o nome mais completo
+        [ChatRef(0, "Ana", "oi", "10:00", 1, False, None), ChatRef(1, "Ana Lima", "oi", "09:00", 1, False, None)],
+    ]
+    payload, _ = build_payload(people)
+    assert [p["contato_salvo"] for p in payload] == ["nome_e_sobrenome", "so_um_nome", "sem_nome", "nome_e_sobrenome"]
+    dumped = json.dumps(payload, ensure_ascii=False)
+    assert "Maria" not in dumped and "Souza" not in dumped and "Lima" not in dumped

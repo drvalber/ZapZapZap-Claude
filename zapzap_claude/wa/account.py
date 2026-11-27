@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 from PyQt6.QtCore import QStandardPaths, QUrl
+from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWebEngineCore import (
     QWebEngineDownloadRequest,
     QWebEnginePage,
@@ -26,10 +27,50 @@ def user_agent() -> str:
     return _UA.get(sys.platform, _UA["linux"])
 
 
+EXTERNAL_SCHEMES = {"http", "https", "mailto", "tel"}
+
+
+def open_external(url: QUrl) -> bool:
+    """Abre o link no navegador padrao do sistema (so esquemas seguros)."""
+    if url.scheme().lower() not in EXTERNAL_SCHEMES:
+        return False
+    return QDesktopServices.openUrl(url)
+
+
+def is_whatsapp(url: QUrl) -> bool:
+    host = url.host().lower()
+    return host == "whatsapp.com" or host.endswith(".whatsapp.com")
+
+
+class _ExternalLinkPage(QWebEnginePage):
+    """Pagina descartavel para links com target=_blank: em vez de abrir uma
+    janela nova (que o app nao tem), manda a URL para o navegador do sistema."""
+
+    def acceptNavigationRequest(self, url, nav_type, is_main_frame):
+        if not url.isEmpty() and url.scheme() != "about":
+            open_external(url)
+            self.deleteLater()
+        return False
+
+
 class AccountPage(QWebEnginePage):
     def __init__(self, profile: QWebEngineProfile, parent=None):
         super().__init__(profile, parent)
         self.permissionRequested.connect(self._on_permission)
+
+    def createWindow(self, _type):
+        return _ExternalLinkPage(self.profile(), self)
+
+    def acceptNavigationRequest(self, url, nav_type, is_main_frame):
+        # link clicado que sairia do WhatsApp: abre fora, a aba continua no WhatsApp
+        if (
+            is_main_frame
+            and nav_type == QWebEnginePage.NavigationType.NavigationTypeLinkClicked
+            and not is_whatsapp(url)
+        ):
+            open_external(url)
+            return False
+        return super().acceptNavigationRequest(url, nav_type, is_main_frame)
 
     def _on_permission(self, perm: QWebEnginePermission) -> None:
         if (

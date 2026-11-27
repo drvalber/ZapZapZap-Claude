@@ -35,3 +35,26 @@ def test_main_window_tabs_and_rename(qtbot, tmp_path, monkeypatch):
     w.rename_account(1)
     assert w.tabs.tabText(1) == "Clínica"
     assert AppConfig(tmp_path).account_names[1] == "Clínica"
+
+
+def test_links_open_in_system_browser(qtbot, tmp_path, monkeypatch):
+    from PyQt6.QtCore import QUrl
+    from PyQt6.QtWebEngineCore import QWebEnginePage
+    from zapzap_claude.wa import account
+
+    opened = []
+    monkeypatch.setattr(account.QDesktopServices, "openUrl", lambda u: opened.append(u.toString()) or True)
+    v = AccountView(0, tmp_path, load=False)
+    qtbot.addWidget(v)
+    page = v.page()
+    link = QWebEnginePage.NavigationType.NavigationTypeLinkClicked
+    # target=_blank: nova "janela" descartavel repassa a URL ao navegador
+    popup = page.createWindow(QWebEnginePage.WebWindowType.WebBrowserTab)
+    assert popup.acceptNavigationRequest(QUrl("https://example.com/a"), link, True) is False
+    # clique que sairia do WhatsApp na propria aba
+    assert page.acceptNavigationRequest(QUrl("https://example.org/b"), link, True) is False
+    # esquema perigoso nunca e repassado
+    assert account.open_external(QUrl("file:///etc/passwd")) is False
+    assert opened == ["https://example.com/a", "https://example.org/b"]
+    # navegacao do proprio WhatsApp segue normal
+    assert account.is_whatsapp(QUrl("https://web.whatsapp.com/"))

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>WhatsApp fixture</title>
+<style>
+  body { margin: 0; display: flex; height: 100vh; font-family: sans-serif; }
+  /* Pane pequeno de proposito: forca a rolagem para achar todas as linhas. */
+  #pane-side { width: 300px; height: 150px; overflow-y: auto; }
+  #main { flex: 1; }
+  [role="listitem"] { height: 60px; box-sizing: border-box; border-bottom: 1px solid #ddd; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="pane-side">
+    <div role="grid" aria-label="Lista de conversas">
+      <div role="listitem" data-chat="maria">
+        <div role="gridcell" aria-colindex="2">
+          <div><span dir="auto" title="Maria">Maria</span><div>10:32</div></div>
+          <div><span dir="ltr">Vocês atendem Unimed?</span>
+            <span aria-label="2 mensagens não lidas">2</span></div>
+        </div>
+        <span data-icon="default-user"></span>
+      </div>
+      <div role="listitem" data-chat="unknown">
+        <div role="gridcell" aria-colindex="2">
+          <div><span dir="auto" title="+55 11 98888-7777">+55 11 98888-7777</span><div>09:15</div></div>
+          <div><span dir="ltr">Bom dia</span>
+            <span aria-label="Marcada como não lida"></span></div>
+        </div>
+        <span data-icon="default-user"></span>
+      </div>
+      <div role="listitem" data-chat="familia">
+        <div role="gridcell" aria-colindex="2">
+          <div><span dir="auto" title="Família">Família</span><div>Ontem</div></div>
+          <div><span dir="ltr">Quem leva o bolo?</span>
+            <span aria-label="3 mensagens não lidas">3</span></div>
+        </div>
+        <span data-icon="default-group"></span>
+      </div>
+      <div role="listitem" data-chat="joao">
+        <div role="gridcell" aria-colindex="2">
+          <div><span dir="auto" title="João">João</span><div>08:00</div></div>
+          <div><span dir="ltr">Obrigado!</span></div>
+        </div>
+        <span data-icon="default-user"></span>
+      </div>
+      <div role="listitem" data-chat="pedro">
+        <div role="gridcell" aria-colindex="2">
+          <div><span dir="auto" title="Pedro">Pedro</span><div>07:45</div></div>
+          <div><span data-icon="audio-status"></span><span dir="ltr">0:12</span>
+            <span aria-label="1 mensagem não lida">1</span></div>
+        </div>
+        <span data-icon="default-user"></span>
+      </div>
+    </div>
+  </div>
+
+  <div id="main"></div>
+</div>
+
+<script>
+  // Dados das conversas abertas (data-id no formato real: <false|true>_<numero>@c.us_<hash>).
+  var CHATS = {
+    maria: { title: "Maria", msgs: [
+      { id: "false_5511977776666@c.us_A1", pre: "[10:30, 27/11/2026] Maria: ", text: "Oi, tudo bem?" },
+      { id: "true_5511977776666@c.us_A2", pre: "[10:31, 27/11/2026] Eu: ", text: "Tudo sim! Em que posso ajudar?" },
+      { id: "false_5511977776666@c.us_A3", pre: "[10:32, 27/11/2026] Maria: ", text: "Vocês atendem Unimed?" },
+      { id: "false_5511977776666@c.us_A4", pre: "", text: "", icon: "image" }
+    ]},
+    familia: { title: "Família", msgs: [
+      { id: "false_120363000000000000@g.us_B1_5511911112222@c.us", pre: "[09:00, 26/11/2026] Ana: ", text: "Quem leva o bolo?" }
+    ]}
+  };
+  var clicks = [];
+
+  function renderChat(key) {
+    var c = CHATS[key];
+    if (!c) { document.getElementById("main").innerHTML = ""; return; }
+    var html = '<header><span dir="auto" title="' + c.title + '">' + c.title + '</span></header><div role="application">';
+    c.msgs.forEach(function (m) {
+      html += '<div role="row"><div data-id="' + m.id + '">';
+      if (m.icon) html += '<span data-icon="' + m.icon + '"></span>';
+      if (m.text) html += '<div class="copyable-text" data-pre-plain-text="' + m.pre + '"><span class="selectable-text"><span>' + m.text + '</span></span></div>';
+      html += '</div></div>';
+    });
+    html += '</div><footer><div contenteditable="true" role="textbox" data-tab="10"></div></footer>';
+    document.getElementById("main").innerHTML = html;
+  }
+
+  document.querySelectorAll('[role="listitem"]').forEach(function (row) {
+    row.addEventListener("click", function () {
+      clicks.push(row.dataset.chat);
+      renderChat(row.dataset.chat);
+    });
+  });
+</script>
+</body>
+</html>

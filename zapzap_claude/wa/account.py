@@ -56,6 +56,10 @@ class AccountView(QWebEngineView):
         page = AccountPage(self.profile_, self)
         self.setPage(page)
         self.bridge = WABridge(page)
+        # O Qt exige que a pagina seja destruida antes do perfil; filhos sao
+        # destruidos na ordem de criacao, entao o perfil vai para o fim da lista.
+        self.profile_.setParent(None)
+        self.profile_.setParent(self)
         if load:
             self.load(QUrl(url))
 

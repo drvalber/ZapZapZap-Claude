@@ -2,6 +2,7 @@
 
 Nenhum conteúdo de mensagem é registrado em log nem gravado em disco aqui.
 """
+import re
 from dataclasses import dataclass
 from datetime import date
 
@@ -12,6 +13,7 @@ from .store import DisclaimerLog, PersonalContacts
 from .wa.bridge import BridgeError, WABridge
 
 LAST_N = 5
+_HHMM = re.compile(r"^(\d{1,2}):(\d{2})$")
 CHANGED = "conversa mudou: refaça a sugestão"
 
 
@@ -46,10 +48,15 @@ def _strip_ellipsis(s: str) -> str:
     return s
 
 
+def _hhmm(t) -> str | None:
+    m = _HHMM.match((t or "").strip())
+    return f"{int(m.group(1)):02d}:{m.group(2)}" if m else None
+
+
 def _matches_preview(item: TriageItem, last: dict) -> bool:
     """Confere positivamente que a última mensagem é a que foi triada."""
-    ref_time, msg_time = _norm(item.ref.time), _norm(last.get("time") or "")
-    if ref_time and msg_time and ref_time != msg_time:
+    ref_time, msg_time = _hhmm(item.ref.time), _hhmm(last.get("time"))
+    if ref_time and msg_time and ref_time != msg_time:  # só compara quando ambos são HH:MM
         return False
     text = _norm(last.get("text") or "")
     if not text:  # mídia sem texto: só aceita se a triagem também viu mídia

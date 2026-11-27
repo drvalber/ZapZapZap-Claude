@@ -49,8 +49,8 @@ class FakeBridge:
         return [c[0] for c in self.calls]
 
 
-def ref(account=0, title="Ana", preview="Oi doutor"):
-    return ChatRef(account, title, preview, "10:00", 1, False, None)
+def ref(account=0, title="Ana", preview="Oi doutor", time="10:00"):
+    return ChatRef(account, title, preview, time, 1, False, None)
 
 
 def item(clinical=False, others=None, draft="Olá, {nome}!", **kw):
@@ -274,3 +274,14 @@ def test_close_others_header_mismatch():
     o = FakeBridge(title="Outro", phone="5511999990000")
     notes = close_others(item(others=[ref(1, "X")]), [FakeBridge(), o], "5511999990000")
     assert len(notes) == 1 and "markUnread" in o.names()
+
+
+def test_older_chat_time_label_skips_time_check(env):
+    assert isinstance(do_prepare(item(time="Ontem"), FakeBridge(), env), Prepared)
+
+
+def test_time_normalized_and_mismatch(env):
+    msgs = [{"fromMe": False, "text": "Oi doutor, tudo bem?", "time": "09:05", "media": None}]
+    assert isinstance(do_prepare(item(time="9:05"), FakeBridge(messages=msgs), env), Prepared)
+    msgs = [{"fromMe": False, "text": "Oi doutor, tudo bem?", "time": "10:05", "media": None}]
+    assert do_prepare(item(time="10:00"), FakeBridge(messages=msgs), env).retriage

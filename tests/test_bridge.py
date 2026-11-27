@@ -219,3 +219,15 @@ def test_mark_unread_refuses_ambiguous_and_missing(bridge_dup):
     assert bridge_dup.wait("markUnread", "Carlos") is False
     assert bridge_dup.wait("markUnread", "Ninguem") is False
     assert bridge_dup.wait_js("window.__menuOpened") in (0, None)
+
+
+def test_list_unread_current_whatsapp_format(bridge_novo):
+    """Formato observado numa conta real em 2026: grupo sem icone (prefixo "Remetente: ")
+    e midia como <svg><title>; a previa nunca deve ser o nome do remetente do grupo."""
+    by = {i["title"]: i for i in bridge_novo.wait("listUnread")}
+    assert set(by) == {"Maria", "+55 11 98888-7777", "Família", "Pedro"}
+    assert by["Família"]["isGroup"] is True
+    assert by["Família"]["preview"] == "Quem leva o bolo?"
+    assert by["Maria"]["isGroup"] is False
+    assert by["Pedro"]["media"] == "audio"
+    assert by["Maria"]["unread"] == 2 and by["Família"]["unread"] == 3

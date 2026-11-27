@@ -20,6 +20,11 @@
     unreadBadge: '[aria-label*="não lida" i], [aria-label*="nao lida" i], [aria-label*="unread" i]',
     groupIcon: '[data-icon="default-group"], [data-icon="group"], [data-icon*="group" i]',
     anyIcon: "[data-icon]",
+    // WhatsApp 2026: icones sao <svg><title>nome</title></svg> (sem data-icon)
+    svgIconTitle: "svg > title",
+    // previa da ultima mensagem; em grupos comeca com "<span>Remetente</span><span>: </span>"
+    lastMsg: '[data-testid="last-msg-status"]',
+    youLabel: '[data-testid="you-label"]',
     main: "#main",
     headerTitle: "#main header span[title]",
     message: "#main [data-id]",                    // data-id: <true|false>_<numero>@c.us_<hash>
@@ -36,7 +41,8 @@
   var MEDIA_ICONS = [
     ["ptt", "audio"], ["audio", "audio"], ["mic", "audio"],
     ["sticker", "figurinha"],
-    ["image", "imagem"], ["video", "video"], ["document", "documento"]
+    ["keyboard-voice", "audio"],
+    ["image", "imagem"], ["video", "video"], ["document", "documento"], ["description", "documento"]
   ];
   var TIME_RE = /^(\d{1,2}:\d{2}(\s?[AP]M)?|ontem|yesterday|hoje|today|(seg|ter|qua|qui|sex|s[áa]b|dom|mon|tue|wed|thu|fri|sat|sun)[a-z\-áéç]*|\d{1,2}\/\d{1,2}\/\d{2,4})$/i;
   var PHONE_RE = /^(?:true|false)_(\d+)@c\.us_/;   // so @c.us traz o numero de telefone
@@ -61,10 +67,26 @@
   function $(sel, root) { return (root || document).querySelector(sel); }
   function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
 
+  function iconNames(root) {
+    var names = $$(SEL.anyIcon, root).map(function (e) { return e.getAttribute("data-icon") || ""; });
+    $$(SEL.svgIconTitle, root).forEach(function (t) { names.push(txt(t)); });
+    return names;
+  }
+
+  // Grupo no formato atual: a previa tem um separador ":" depois do nome do remetente
+  // (e nao e' o rotulo "Voce:" das proprias mensagens).
+  function hasSenderPrefix(row) {
+    var lm = $(SEL.lastMsg, row);
+    if (!lm || $(SEL.youLabel, lm)) return false;
+    return $$("span", lm).some(function (s) {
+      return !s.children.length && (s.textContent || "").replace(/ /g, " ").trim() === ":";
+    });
+  }
+
   function mediaOf(root) {
-    var icons = $$(SEL.anyIcon, root);
+    var icons = iconNames(root);
     for (var i = 0; i < icons.length; i++) {
-      var name = (icons[i].getAttribute("data-icon") || "").toLowerCase();
+      var name = (icons[i] || "").toLowerCase();
       for (var j = 0; j < MEDIA_ICONS.length; j++) {
         if (name.indexOf(MEDIA_ICONS[j][0]) !== -1) return MEDIA_ICONS[j][1];
       }
@@ -106,7 +128,8 @@
       isUnread: isUnread,
       item: {
         title: title, preview: preview, time: time, unread: unread,
-        isGroup: !!$(SEL.groupIcon, row), media: mediaOf(row)
+        isGroup: !!$(SEL.groupIcon, row) || hasSenderPrefix(row),
+        media: mediaOf($(SEL.lastMsg, row) || row)
       }
     };
   }

@@ -22,7 +22,7 @@
 
 <script>
   var Q = new URLSearchParams(location.search);
-  var ASYNC = Q.has("async"), DUP = Q.has("dup");
+  var ASYNC = Q.has("async"), DUP = Q.has("dup"), NOVO = Q.has("novo");
   var ROW_H = 60;
 
   // Linhas da lista. unread: numero | "manual" | 0 (lida). media/icon como no DOM real.
@@ -71,6 +71,7 @@
       var r = ROWS[i], badge = "";
       if (r.unread === "manual") badge = '<span aria-label="Marcada como não lida"></span>';
       else if (r.unread) badge = '<span aria-label="' + r.unread + (r.unread === 1 ? " mensagem não lida" : " mensagens não lidas") + '">' + r.unread + '</span>';
+      if (NOVO) { html += rowNovo(r, i, badge); continue; }
       html += '<div role="listitem" data-chat="' + r.key + '" style="top:' + (i * ROW_H) + 'px">' +
         '<div role="gridcell" aria-colindex="2">' +
         '<div><span dir="auto" title="' + r.title + '">' + r.title + '</span><div>' + r.time + '</div></div>' +
@@ -78,6 +79,24 @@
         '</div><span data-icon="' + (r.group ? "default-group" : "default-user") + '"></span></div>';
     }
     list.innerHTML = html;
+  }
+  // Formato do WhatsApp Web de 2026 (observado numa conta real): role=row, data-testid,
+  // icones como <svg><title>nome</title></svg> (sem data-icon) e grupos sem icone proprio,
+  // reconheciveis pelo prefixo "Remetente: " na previa.
+  var SVG_ICON = { "audio-status": "ic-keyboard-voice-filled", image: "ic-image" };
+  function svgIcon(name) { return '<span aria-hidden="true"><svg><title>' + name + '</title></svg></span>'; }
+  function rowNovo(r, i, badge) {
+    if (r.unread && r.unread !== "manual") badge = '<span data-testid="icon-unread-count" aria-label="' + r.unread + ' unread messages">' + r.unread + '</span>';
+    var prev = '';
+    if (r.group) prev += '<span dir="auto">Ana</span><span>:&nbsp;</span>';
+    if (r.icon) prev += '<span>' + svgIcon(SVG_ICON[r.icon] || r.icon) + '</span>';
+    prev += '<span dir="ltr">' + r.preview + '</span>';
+    return '<div role="row" data-chat="' + r.key + '" style="position:absolute;left:0;right:0;height:60px;top:' + (i * ROW_H) + 'px">' +
+      '<div role="gridcell" aria-colindex="2" data-testid="cell-frame-container">' +
+      '<div><div data-testid="cell-frame-title"><span dir="auto" title="' + r.title + '">' + r.title + '</span></div>' +
+      '<div data-testid="chat-list-timestamp">' + r.time + '</div></div>' +
+      '<div><span data-testid="last-msg-status" title="' + r.preview + '">' + prev + '</span>' + badge + '</div>' +
+      '</div></div>';
   }
   document.getElementById("pane-side").addEventListener("scroll", renderList);
   renderList();

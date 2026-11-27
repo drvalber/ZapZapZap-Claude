@@ -65,3 +65,9 @@ def bridge_dup(qtbot):
 def bridge_async(qtbot):
     """Fixture em que as mensagens antigas ficam no DOM por 300ms depois de trocar o cabecalho."""
     return _make_bridge(qtbot, "async")
+
+
+@pytest.fixture
+def bridge_novo(qtbot):
+    """Fixture no formato atual do WhatsApp Web (svg title, data-testid, grupo sem icone)."""
+    return _make_bridge(qtbot, "novo")

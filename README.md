@@ -35,7 +35,7 @@ Preencha cada seção, em texto simples:
 - **Planos de saúde aceitos / NÃO aceitos**: as duas listas.
 - **Endereço e horários**: do consultório.
 - **Tom das respostas**: estilo desejado (cordial, breve, sem diagnóstico por mensagem).
-- **Aviso sobre o WhatsApp**: texto educativo anexado às respostas (ver Segurança).
+- **Aviso sobre o WhatsApp**: texto educativo anexado apenas às respostas a perguntas clínicas, e só se esse número não o recebeu nos últimos 30 dias. Você pode apagá-lo no editor ao revisar; se apagar, não conta como enviado.
 - **Locais de urgência e emergência**: CAPS, UPA, pronto-socorro e telefones da sua região.
 
 ## Como funciona a fila
@@ -43,7 +43,8 @@ Preencha cada seção, em texto simples:
 1. Clique em **Triar**. O app lê as conversas não lidas das 3 contas e o Claude classifica cada uma:
    - **Simples**: a resposta está no `respostas.md`; já vem pronta.
    - **Rascunho**: o Claude propõe um texto para você revisar e editar.
-   - **Manual**: o Claude não sugere nada (ex.: áudio, assunto clínico); você responde.
+   - **Manual**: o Claude não sugere nada e o app não envia (mensagens só com áudio ou imagem, sem texto compreensível, conversas que não são de pacientes ou não classificáveis, e contatos pessoais); você responde direto no WhatsApp.
+   - Perguntas clínicas vão para **Rascunho**: o Claude redige e você revisa.
 2. Selecione um item e escolha:
    - **Enviar**: envia o texto exibido (pode editá-lo antes).
    - **Pular**: não envia nada e a conversa continua como não lida.
@@ -58,7 +59,7 @@ Preencha cada seção, em texto simples:
 - Nada é enviado sem você clicar em **Enviar**.
 - Antes de enviar, o app confere se a conversa aberta é a do contato certo e se ela mudou desde a triagem (nova mensagem chegou); se mudou, a sugestão é refeita e você revê.
 - **Pular** mantém a conversa como não lida.
-- A cada 30 dias, por número, a resposta inclui o aviso educativo sobre o WhatsApp.
+- O aviso educativo sobre o WhatsApp é anexado só às respostas a perguntas clínicas e só se aquele número não o recebeu nos últimos 30 dias (se você apagá-lo no editor, ele não é contado como enviado).
 - Contatos pessoais e grupos nunca são enviados ao Claude.
 - Nomes e telefones são pseudonimizados antes de ir ao Claude.
 

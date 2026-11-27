@@ -24,6 +24,9 @@ def main() -> int:
     QCoreApplication.setOrganizationName("")
     QCoreApplication.setApplicationName(APP_NAME)
     app = QApplication(sys.argv)
+    # identificador da janela (app_id no Wayland): liga a janela ao atalho
+    # zapzap-claude.desktop no dock/menu, em vez de aparecer como "python"
+    app.setDesktopFileName("zapzap-claude")
     sys.excepthook = excepthook
     base = data_dir()
     window = MainWindow(base)

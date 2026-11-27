@@ -34,12 +34,19 @@ class MainWindow(QMainWindow):
         for acc, name in zip(self.accounts, self.config.account_names):
             self.tabs.addTab(acc, name)
         self.panel = panel if panel is not None else QWidget()
-        split = QSplitter(Qt.Orientation.Horizontal)
-        split.addWidget(self.tabs)
-        split.addWidget(self.panel)
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 1)
-        self.setCentralWidget(split)
+        self._split = QSplitter(Qt.Orientation.Horizontal)
+        self._split.addWidget(self.tabs)
+        self._split.addWidget(self.panel)
+        self._split.setStretchFactor(0, 3)
+        self._split.setStretchFactor(1, 1)
+        self.setCentralWidget(self._split)
+
+    def set_panel(self, panel: QWidget) -> None:
+        """Troca o painel lateral (o Painel do Claude precisa das contas, criadas aqui)."""
+        old = self._split.replaceWidget(1, panel)
+        if old is not None and old is not panel:
+            old.deleteLater()
+        self.panel = panel
 
     def show_account(self, i: int) -> None:
         self.tabs.setCurrentIndex(i)

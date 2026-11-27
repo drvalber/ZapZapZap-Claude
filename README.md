@@ -45,28 +45,35 @@ Preencha cada seção, em texto simples:
    - **Rascunho**: o Claude propõe um texto para você revisar e editar.
    - **Manual**: o Claude não sugere nada e o app não envia (mensagens só com áudio ou imagem, sem texto compreensível, conversas que não são de pacientes ou não classificáveis, e contatos pessoais); você responde direto no WhatsApp.
    - Perguntas clínicas vão para **Rascunho**: o Claude redige e você revisa.
-2. Selecione um item e escolha:
-   - **Enviar**: envia o texto exibido (pode editá-lo antes).
-   - **Pular**: não envia nada e a conversa continua como não lida.
-   - **Mover para…**: muda o item entre Simples, Rascunho e Manual.
-   - **Marcar como pessoal**: o contato nunca mais vai para o Claude.
+2. Selecione um item. **Selecionar um item abre a conversa no WhatsApp** (para conferir o contato e a última mensagem), e o WhatsApp a marca como lida. Então escolha:
+   - **Enviar**: envia o texto exibido (pode editá-lo antes). Depois do envio a conversa fica lida e sai da fila.
+   - **Pular**: não envia nada e o app remarca a conversa como não lida (o "não lida" é o seu lembrete de pendência).
+   - **Mover para…**: muda o item entre Simples, Rascunho e Manual (a conversa continua aberta).
+   - **Marcar como pessoal**: o contato nunca mais vai para o Claude (veja abaixo).
    - **Inserir locais de urgência**: acrescenta ao texto os locais cadastrados em `respostas.md`.
-3. **Responder em sequência** percorre a fila item por item.
+
+   Se você sair de um item aberto sem enviar (selecionando outro item, clicando **Triar** de novo ou fechando o app), o app faz o mesmo que **Pular**: remarca a conversa como não lida. Se a preparação falhar (contato não encontrado, conversa mudou etc.), a conversa também é remarcada como não lida.
+3. **Responder em sequência** percorre só o grupo **Simples**, item por item (Enviar ou Pular passam para o próximo); Rascunho e Manual você abre clicando no item.
 4. A mesma pessoa em 2 contas aparece como **um único item**.
+5. **Contatos pessoais** são reconhecidos pelo nome salvo na triagem (e também pelo número quando a conversa é aberta). Se a mesma pessoa estiver salva com outro nome em outra conta, aquela conversa ainda pode ir para o Claude até você marcá-la como pessoal lá também.
 
 ## Garantias de segurança
 
 - Nada é enviado sem você clicar em **Enviar**.
 - Antes de enviar, o app confere se a conversa aberta é a do contato certo e se ela mudou desde a triagem (nova mensagem chegou); se mudou, a sugestão é refeita e você revê.
-- **Pular** mantém a conversa como não lida.
+- **Pular** (ou sair do item sem enviar) remarca a conversa como não lida.
+- O envio só é dado como feito quando a mensagem aparece na conversa; se não aparecer em ~3 s, o app avisa "envio não confirmado" (confira no WhatsApp se saiu antes de tentar de novo) e remarca a conversa como não lida. O app nunca clica em Enviar duas vezes.
 - O aviso educativo sobre o WhatsApp é anexado só às respostas a perguntas clínicas e só se aquele número não o recebeu nos últimos 30 dias (se você apagá-lo no editor, ele não é contado como enviado).
-- Contatos pessoais e grupos nunca são enviados ao Claude.
-- Nomes e telefones são pseudonimizados antes de ir ao Claude.
+- Grupos e contatos marcados como pessoais (pelo nome salvo) nunca são enviados ao Claude.
+- O nome salvo do contato (título da conversa) não vai ao Claude: cada pessoa vira "Contato N". Números de telefone escritos nas prévias são trocados por "[número]".
 
 ## Privacidade
 
-- No momento da triagem, as prévias das mensagens (com nomes e telefones pseudonimizados) são enviadas à Anthropic por meio do Claude Code.
-- O app não grava mensagens em disco; só arquivos de configuração (contas, nomes, contatos pessoais, datas dos avisos) e o `respostas.md`. As sessões do WhatsApp Web ficam em `perfis/` dentro da pasta de dados.
+- No momento da triagem, o texto da prévia da última mensagem de cada conversa não lida (mais o seu `respostas.md`) é enviado à Anthropic por meio do Claude Code.
+- O que é retido: **só o nome salvo do contato** (o título da conversa), que vira "Contato N", e os números de telefone que aparecem nas prévias, trocados por "[número]". **Nomes e outros dados pessoais escritos dentro da mensagem** (por exemplo "aqui é a Maria, mãe do João, CPF…") **vão para a Anthropic** como estão.
+- O app não grava mensagens em disco; só arquivos de configuração (nomes das contas; nome e número dos contatos que você marcou como pessoais, em `contatos_pessoais.json`) e o `respostas.md`. O `avisos.json` guarda apenas o número de telefone (ou, quando o WhatsApp não mostra o número, um código HMAC irreversível do nome, gerado com uma chave aleatória local em `segredo.key`) e a data do último aviso, nunca nomes ou mensagens. Contatos cujo número o WhatsApp esconde (identificador `@lid`) são controlados por esse código: se você renomear o contato, o aviso pode ser repetido.
+- As sessões do WhatsApp Web ficam em `perfis/` dentro da pasta de dados.
+- Arquivos que você baixar no WhatsApp (fotos, documentos, áudios) são salvos automaticamente em `~/Downloads` (a pasta de downloads do sistema), sem perguntar.
 - O Claude Code roda isolado: sem acesso a ferramentas, arquivos ou internet.
 
 ## Riscos

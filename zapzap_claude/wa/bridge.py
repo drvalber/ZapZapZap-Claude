@@ -13,6 +13,8 @@ log = logging.getLogger(__name__)
 
 BRIDGE_JS = Path(__file__).with_name("bridge.js")
 POLL_MS = 40
+# Operações que percorrem a lista lateral inteira (listUnread, titleCount, openChat, markUnread).
+SCAN_TIMEOUT_MS = 60000
 _ids = itertools.count(1)
 
 

@@ -22,18 +22,23 @@ class FakeBridge:
         self.fail_on = fail_on
         self.current = None
         self.calls = []
+        self.timeouts = {}
         self.sent = []
 
     def wait(self, fn, *args, timeout_ms=15000):
         self.calls.append((fn, args))
+        self.timeouts.setdefault(fn, []).append(timeout_ms)
         if fn == self.fail_on:
             raise BridgeError("boom")
-        if fn == "titleCount":
-            return self.count
         if fn == "openChat":
+            if self.count == 0:
+                return {"ok": False, "reason": "not_found"}
+            if self.count != 1:
+                return {"ok": False, "reason": "ambiguous"}
             if self.open_ok:
                 self.current = args[0]
-            return self.open_ok
+                return {"ok": True}
+            return {"ok": False, "reason": "not_opened"}
         if fn == "currentChat":
             return {"title": self.title, "phone": self.phone}
         if fn == "lastMessages":
@@ -120,13 +125,28 @@ def test_disclaimer_removed_by_user_not_recorded(env):
     assert env[1].due("5511999990000", TODAY)
 
 
-def test_phone_none_uses_title_key(env):
-    b = FakeBridge(phone=None)
-    it = item(clinical=True)
+def test_phone_none_uses_hashed_title_key(env, tmp_path):
+    b = FakeBridge(title="Ana Souza", phone=None)
+    it = item(clinical=True, title="Ana Souza")
     p = do_prepare(it, b, env)
     assert p.has_disclaimer and p.phone is None
     assert send(p, p.text, it, [b], env[1], TODAY) is None
-    assert not env[1].due("title:Ana", TODAY)
+    raw = (tmp_path / "avisos.json").read_text(encoding="utf-8")
+    assert "Ana" not in raw and "Souza" not in raw and "ana souza" not in raw
+    assert '"h:' in raw
+    # mesma pessoa (título normalizado) -> mesma chave: aviso não se repete
+    b2 = FakeBridge(title="Ana Souza", phone=None)
+    assert not do_prepare(item(clinical=True, title="Ana Souza"), b2, env).has_disclaimer
+    key = tmp_path / "segredo.key"
+    assert key.exists() and len(key.read_bytes()) == 32
+    assert (key.stat().st_mode & 0o777) == 0o600
+
+
+def test_hashed_key_depends_on_secret(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    assert DisclaimerLog(a).key(None, "Ana") != DisclaimerLog(b).key(None, "Ana")
+    assert DisclaimerLog(a).key(None, " ana ") == DisclaimerLog(a).key(None, "Ana")
+    assert DisclaimerLog(a).key("5511", "Ana") == "5511"
 
 
 def test_send_rechecks_new_message(env):
@@ -162,7 +182,7 @@ def test_bridge_error_never_escapes_and_no_retry(env):
     p = do_prepare(it, b, env)
     r = send(p, p.text, it, [b], env[1], TODAY)
     assert r.reason.startswith("erro de comunicação com o WhatsApp") and b.names().count("sendText") == 1
-    assert isinstance(do_prepare(it, FakeBridge(fail_on="titleCount"), env), Refused)
+    assert isinstance(do_prepare(it, FakeBridge(fail_on="openChat"), env), Refused)
 
 
 def test_skip_marks_unread():
@@ -285,3 +305,42 @@ def test_time_normalized_and_mismatch(env):
     assert isinstance(do_prepare(item(time="9:05"), FakeBridge(messages=msgs), env), Prepared)
     msgs = [{"fromMe": False, "text": "Oi doutor, tudo bem?", "time": "10:05", "media": None}]
     assert do_prepare(item(time="10:00"), FakeBridge(messages=msgs), env).retriage
+
+
+def test_prepare_does_not_call_titlecount_and_uses_scan_timeout(env):
+    from zapzap_claude.wa.bridge import SCAN_TIMEOUT_MS
+    assert SCAN_TIMEOUT_MS == 60000
+    b = FakeBridge(open_ok=False)
+    do_prepare(item(), b, env)
+    assert "titleCount" not in b.names()
+    assert b.timeouts["openChat"] == [SCAN_TIMEOUT_MS]
+    assert b.timeouts["markUnread"] == [SCAN_TIMEOUT_MS]
+
+
+def test_ambiguous_open_not_marked_unread(env):
+    # openChat recusou sem clicar (ambíguo/ausente): nada a remarcar
+    for count in (0, 2):
+        b = FakeBridge(count=count)
+        do_prepare(item(), b, env)
+        assert "markUnread" not in b.names()
+
+
+def test_close_others_and_skip_use_scan_timeout():
+    from zapzap_claude.wa.bridge import SCAN_TIMEOUT_MS
+    o = FakeBridge(phone="5511888880000")
+    close_others(item(others=[ref(1, "X")]), [FakeBridge(), o], "5511999990000")
+    assert o.timeouts["openChat"] == [SCAN_TIMEOUT_MS] and o.timeouts["markUnread"] == [SCAN_TIMEOUT_MS]
+    b = FakeBridge()
+    skip(item(), [b])
+    assert b.timeouts["markUnread"] == [SCAN_TIMEOUT_MS]
+
+
+def test_unconfirmed_send_reported_not_sent(env):
+    b = FakeBridge(send_result={"ok": False, "error": "envio não confirmado"})
+    it = item(clinical=True)
+    p = do_prepare(it, b, env)
+    r = send(p, p.text, it, [b], env[1], TODAY)
+    assert isinstance(r, Refused) and "envio não confirmado" in r.reason
+    assert "caixa de texto" in r.reason and "confira" in r.reason
+    assert b.names().count("sendText") == 1 and "markUnread" in b.names()
+    assert env[1].due("5511999990000", TODAY)

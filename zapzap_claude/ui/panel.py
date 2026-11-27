@@ -22,9 +22,7 @@ from zapzap_claude.triage import triage
 from zapzap_claude.ui.item_view import ItemView
 from zapzap_claude.ui.queue_tree import GROUP_TITLES, GROUPS, QueueTree, item_label  # noqa: F401
 from zapzap_claude.ui.triage_worker import TriageJob
-from zapzap_claude.wa.bridge import BridgeError
-
-SCAN_TIMEOUT_MS = 60000
+from zapzap_claude.wa.bridge import SCAN_TIMEOUT_MS, BridgeError
 
 
 def _to_ref(account: int, c: dict) -> ChatRef:

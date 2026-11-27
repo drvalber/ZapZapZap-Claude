@@ -1,4 +1,8 @@
+import hashlib
+import hmac
 import json
+import os
+import secrets
 from datetime import date
 from pathlib import Path
 
@@ -52,9 +56,42 @@ class PersonalContacts:
         _save(self._path, d)
 
 
+def _secret(base: Path) -> bytes:
+    """Segredo local de 32 bytes (segredo.key, 0600), criado no primeiro uso."""
+    path = Path(base) / "segredo.key"
+    try:
+        data = path.read_bytes()
+        if len(data) == 32:
+            return data
+    except FileNotFoundError:
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = secrets.token_bytes(32)
+    tmp = path.with_suffix(".key.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:  # sistemas sem permissões POSIX
+        pass
+    tmp.replace(path)
+    return data
+
+
 class DisclaimerLog:
+    """Datas dos avisos por telefone; sem telefone, por HMAC do título (nunca o nome em claro)."""
+
     def __init__(self, base: Path):
-        self._path = Path(base) / "avisos.json"
+        self._base = Path(base)
+        self._path = self._base / "avisos.json"
+
+    def key(self, phone: str | None, title: str) -> str:
+        if phone:
+            return phone
+        norm = " ".join((title or "").split()).casefold()
+        mac = hmac.new(_secret(self._base), norm.encode("utf-8"), hashlib.sha256).hexdigest()
+        return "h:" + mac
 
     def due(self, phone: str, today: date) -> bool:
         last = _load(self._path, {}).get(phone)

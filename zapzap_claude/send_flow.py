@@ -10,11 +10,18 @@ from .knowledge import Knowledge
 from .models import ChatRef, TriageItem
 from .pseudonym import fill_name
 from .store import DisclaimerLog, PersonalContacts
-from .wa.bridge import BridgeError, WABridge
+from .wa.bridge import SCAN_TIMEOUT_MS, BridgeError, WABridge
 
 LAST_N = 5
 _HHMM = re.compile(r"^(\d{1,2}):(\d{2})$")
 CHANGED = "conversa mudou: refaça a sugestão"
+UNCONFIRMED = "envio não confirmado"
+# Motivos de recusa do openChat (bridge.js) -> mensagem ao usuário. Nesses casos nada foi clicado.
+OPEN_REASONS = {
+    "not_found": "contato não encontrado na lista",
+    "ambiguous": "há mais de um contato com esse nome; responda manualmente",
+}
+OPEN_FAILED = "não consegui abrir a conversa; responda manualmente"
 
 
 @dataclass
@@ -31,10 +38,6 @@ class Prepared:
     # Estado da última mensagem na preparação (usado para detectar mudança antes de enviar).
     last_seen: tuple[tuple, ...] | None = None
     disclaimer_text: str = ""
-
-
-def _key(phone: str | None, title: str) -> str:
-    return phone or f"title:{title}"
 
 
 def _norm(s: str) -> str:
@@ -71,7 +74,7 @@ def _snap(m: dict) -> tuple:
 
 def _mark_unread(bridge: WABridge, title: str) -> None:
     try:
-        bridge.wait("markUnread", title)
+        bridge.wait("markUnread", title, timeout_ms=SCAN_TIMEOUT_MS)
     except BridgeError:
         pass
 
@@ -110,17 +113,15 @@ def prepare(item: TriageItem, bridge, personal: PersonalContacts, disclaimers: D
     # `bridge` pode ser a lista de pontes (índice = conta) ou uma única ponte.
     b = bridge[item.ref.account] if isinstance(bridge, list) else bridge
     title = item.ref.title
-    opened = False
     try:
-        count = b.wait("titleCount", title)
-        if count == 0:
-            return Refused("contato não encontrado na lista")
-        if count != 1:
-            return Refused("há mais de um contato com esse nome; responda manualmente")
-        opened = True  # openChat clica na linha antes de confirmar: já pode ter marcado como lida
-        if not b.wait("openChat", title):
+        # openChat pode clicar na linha antes de confirmar: em erro, já pode ter marcado como lida
+        res = b.wait("openChat", title, timeout_ms=SCAN_TIMEOUT_MS) or {}
+        if not res.get("ok"):
+            reason = res.get("reason")
+            if reason in OPEN_REASONS:  # recusou antes de clicar: a conversa continua como estava
+                return Refused(OPEN_REASONS[reason])
             _mark_unread(b, title)
-            return Refused("não consegui abrir a conversa; responda manualmente")
+            return Refused(OPEN_FAILED)
         refused, phone, snap = _check_state(b, item, None, None)
         if refused:
             _mark_unread(b, title)
@@ -130,13 +131,12 @@ def prepare(item: TriageItem, bridge, personal: PersonalContacts, disclaimers: D
             return Refused("contato pessoal")
         text = fill_name(item.draft, title)
         has = False
-        if item.clinical and disclaimers.due(_key(phone, title), today):
+        if item.clinical and disclaimers.due(disclaimers.key(phone, title), today):
             text += "\n\n" + knowledge.disclaimer
             has = True
         return Prepared(text, phone, has, snap, knowledge.disclaimer if has else "")
     except BridgeError as e:
-        if opened:
-            _mark_unread(b, title)
+        _mark_unread(b, title)
         return Refused(_comm(e))
 
 
@@ -159,10 +159,14 @@ def send(prepared: Prepared, final_text: str, item: TriageItem, bridges: list[WA
         return Refused(_comm(e) + "; a caixa de texto pode conter texto parcial, confira antes de tentar de novo")
     if not res.get("ok"):
         _mark_unread(b, title)
+        if res.get("error") == UNCONFIRMED:
+            # o clique em Enviar aconteceu mas a mensagem não apareceu: pode ou não ter saído
+            return Refused(f"{UNCONFIRMED}: confira na conversa se a mensagem saiu antes de tentar de "
+                           "novo; a caixa de texto pode ainda conter o texto")
         return Refused(f"não enviado: {res.get('error')}; a caixa de texto da conversa pode conter "
                        "texto parcial, confira e limpe antes de tentar de novo")
     if prepared.has_disclaimer and prepared.disclaimer_text and prepared.disclaimer_text in final_text:
-        disclaimers.record(_key(prepared.phone, title), today)
+        disclaimers.record(disclaimers.key(prepared.phone, title), today)
     return None
 
 
@@ -172,8 +176,10 @@ def close_others(item: TriageItem, bridges: list[WABridge], phone: str | None) -
         note = f"Conta {other.account + 1}: não confirmei que é a mesma pessoa; deixei não lida"
         b = bridges[other.account]
         try:
-            if not b.wait("openChat", other.title):
-                _mark_unread(b, other.title)
+            res = b.wait("openChat", other.title, timeout_ms=SCAN_TIMEOUT_MS) or {}
+            if not res.get("ok"):
+                if res.get("reason") not in OPEN_REASONS:
+                    _mark_unread(b, other.title)
                 notes.append(note)
                 continue
             cur = b.wait("currentChat") or {}

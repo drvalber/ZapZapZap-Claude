@@ -190,3 +190,87 @@ def test_others_unknown_sent_phone():
     o = FakeBridge()
     assert len(close_others(item(others=[ref(1, "X")]), [FakeBridge(), o], None)) == 1
     assert "markUnread" in o.names()
+
+
+def test_titlecount_zero_wording(env):
+    r = do_prepare(item(), FakeBridge(count=0), env)
+    assert r.reason == "contato não encontrado na lista"
+
+
+def test_prepare_open_false_marks_unread(env):
+    b = FakeBridge(open_ok=False)
+    r = do_prepare(item(), b, env)
+    assert isinstance(r, Refused) and ("markUnread", ("Ana",)) in b.calls
+
+
+def test_prepare_open_bridgeerror_marks_unread(env):
+    b = FakeBridge(fail_on="openChat")
+    r = do_prepare(item(), b, env)
+    assert r.reason.startswith("erro de comunicação") and ("markUnread", ("Ana",)) in b.calls
+
+
+def test_media_only_new_message_refused(env):
+    b = FakeBridge(messages=[{"fromMe": False, "text": "", "time": "10:05", "media": "imagem"}])
+    r = do_prepare(item(), b, env)
+    assert r.retriage and "markUnread" in b.names()
+
+
+def test_short_prefix_new_message_refused(env):
+    b = FakeBridge(messages=[{"fromMe": False, "text": "Oi", "time": "10:00", "media": None}])
+    r = do_prepare(item(), b, env)
+    assert r.retriage and "markUnread" in b.names()
+
+
+def test_time_mismatch_refused(env):
+    b = FakeBridge(messages=[{"fromMe": False, "text": "Oi doutor, tudo bem?", "time": "11:00", "media": None}])
+    assert do_prepare(item(), b, env).retriage
+
+
+def test_truncated_preview_passes(env):
+    assert isinstance(do_prepare(item(preview="Oi doutor, tudo…"), FakeBridge(), env), Prepared)
+
+
+def test_media_triaged_media_passes(env):
+    it = item(preview="")
+    it.ref.media = "audio"
+    b = FakeBridge(messages=[{"fromMe": False, "text": "", "time": "10:00", "media": "audio"}])
+    assert isinstance(do_prepare(it, b, env), Prepared)
+
+
+def test_send_recheck_last_fromme(env):
+    b = FakeBridge()
+    it = item()
+    p = do_prepare(it, b, env)
+    b.messages.append({"fromMe": True, "text": "respondi", "time": "10:07", "media": None})
+    r = send(p, p.text, it, [b], env[1], TODAY)
+    assert r.retriage and b.sent == [] and "markUnread" in b.names()
+
+
+def test_send_earlier_message_change_detected(env):
+    b = FakeBridge(messages=[{"fromMe": True, "text": "a", "time": "09:00", "media": None},
+                             {"fromMe": False, "text": "Oi doutor, tudo bem?", "time": "10:00", "media": None}])
+    it = item()
+    p = do_prepare(it, b, env)
+    b.messages[0] = {"fromMe": True, "text": "editada", "time": "09:00", "media": None}
+    assert send(p, p.text, it, [b], env[1], TODAY).retriage and b.sent == []
+
+
+def test_send_bridgeerror_before_sendtext_no_partial_text(env):
+    b = FakeBridge()
+    it = item()
+    p = do_prepare(it, b, env)
+    b.fail_on = "lastMessages"
+    r = send(p, p.text, it, [b], env[1], TODAY)
+    assert "parcial" not in r.reason and b.sent == [] and "markUnread" in b.names()
+
+
+def test_close_others_open_false_marks_unread():
+    o = FakeBridge(open_ok=False)
+    notes = close_others(item(others=[ref(1, "X")]), [FakeBridge(), o], "5511999990000")
+    assert len(notes) == 1 and ("markUnread", ("X",)) in o.calls
+
+
+def test_close_others_header_mismatch():
+    o = FakeBridge(title="Outro", phone="5511999990000")
+    notes = close_others(item(others=[ref(1, "X")]), [FakeBridge(), o], "5511999990000")
+    assert len(notes) == 1 and "markUnread" in o.names()

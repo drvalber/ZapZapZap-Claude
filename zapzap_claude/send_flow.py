@@ -27,7 +27,7 @@ class Prepared:
     phone: str | None
     has_disclaimer: bool
     # Estado da última mensagem na preparação (usado para detectar mudança antes de enviar).
-    last_seen: tuple | None = None
+    last_seen: tuple[tuple, ...] | None = None
     disclaimer_text: str = ""
 
 
@@ -36,11 +36,26 @@ def _key(phone: str | None, title: str) -> str:
 
 
 def _norm(s: str) -> str:
-    s = " ".join((s or "").split()).casefold()
+    return " ".join((s or "").split()).casefold()
+
+
+def _strip_ellipsis(s: str) -> str:
     for tail in ("…", "..."):
         if s.endswith(tail):
-            s = s[: -len(tail)].rstrip()
+            return s[: -len(tail)].rstrip()
     return s
+
+
+def _matches_preview(item: TriageItem, last: dict) -> bool:
+    """Confere positivamente que a última mensagem é a que foi triada."""
+    ref_time, msg_time = _norm(item.ref.time), _norm(last.get("time") or "")
+    if ref_time and msg_time and ref_time != msg_time:
+        return False
+    text = _norm(last.get("text") or "")
+    if not text:  # mídia sem texto: só aceita se a triagem também viu mídia
+        return bool(item.ref.media and last.get("media"))
+    prev = _strip_ellipsis(_norm(item.ref.preview))
+    return bool(prev) and text.startswith(prev)
 
 
 def _snap(m: dict) -> tuple:
@@ -68,20 +83,18 @@ def _check_state(bridge: WABridge, item: TriageItem, expect_phone: str | None,
     phone = cur.get("phone")
     if expect_phone and phone and phone != expect_phone:
         return Refused("a conversa aberta não é a esperada", retriage=True), phone, None
-    msgs = bridge.wait("lastMessages", LAST_N) or []
+    msgs = list(bridge.wait("lastMessages", LAST_N) or [])
     if not msgs:
         return Refused(CHANGED, retriage=True), phone, None
     last = msgs[-1]
     if last.get("fromMe"):
         return Refused(CHANGED, retriage=True), phone, None
-    snap = _snap(last)
+    snap = tuple(_snap(m) for m in msgs)
     if expect_last is not None:
         if snap != expect_last:
             return Refused(CHANGED, retriage=True), phone, snap
-    else:
-        prev, text = _norm(item.ref.preview), _norm(last.get("text") or "")
-        if prev and text and not (text.startswith(prev) or prev.startswith(text)):
-            return Refused(CHANGED, retriage=True), phone, snap
+    elif not _matches_preview(item, last):
+        return Refused(CHANGED, retriage=True), phone, snap
     return None, phone, snap
 
 
@@ -92,11 +105,15 @@ def prepare(item: TriageItem, bridge, personal: PersonalContacts, disclaimers: D
     title = item.ref.title
     opened = False
     try:
-        if b.wait("titleCount", title) != 1:
+        count = b.wait("titleCount", title)
+        if count == 0:
+            return Refused("contato não encontrado na lista")
+        if count != 1:
             return Refused("há mais de um contato com esse nome; responda manualmente")
+        opened = True  # openChat clica na linha antes de confirmar: já pode ter marcado como lida
         if not b.wait("openChat", title):
+            _mark_unread(b, title)
             return Refused("não consegui abrir a conversa; responda manualmente")
-        opened = True
         refused, phone, snap = _check_state(b, item, None, None)
         if refused:
             _mark_unread(b, title)
@@ -122,9 +139,13 @@ def send(prepared: Prepared, final_text: str, item: TriageItem, bridges: list[WA
     title = item.ref.title
     try:
         refused, _, _ = _check_state(b, item, prepared.phone, prepared.last_seen)
-        if refused:
-            _mark_unread(b, title)
-            return refused
+    except BridgeError as e:
+        _mark_unread(b, title)
+        return Refused(_comm(e))
+    if refused:
+        _mark_unread(b, title)
+        return refused
+    try:
         res = b.wait("sendText", final_text) or {}
     except BridgeError as e:
         _mark_unread(b, title)
@@ -145,6 +166,7 @@ def close_others(item: TriageItem, bridges: list[WABridge], phone: str | None) -
         b = bridges[other.account]
         try:
             if not b.wait("openChat", other.title):
+                _mark_unread(b, other.title)
                 notes.append(note)
                 continue
             cur = b.wait("currentChat") or {}

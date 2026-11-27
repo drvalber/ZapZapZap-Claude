@@ -7,6 +7,9 @@ from zapzap_claude.store import AppConfig
 from zapzap_claude.wa.account import AccountView
 
 N_ACCOUNTS = 3
+WHATSAPP_MIN_WIDTH = 640   # abaixo disso o WhatsApp Web não desenha as mensagens
+PANEL_MIN_WIDTH = 300
+PANEL_MAX_WIDTH = 480
 
 
 class _RenameTabBar(QTabBar):
@@ -37,9 +40,21 @@ class MainWindow(QMainWindow):
         self._split = QSplitter(Qt.Orientation.Horizontal)
         self._split.addWidget(self.tabs)
         self._split.addWidget(self.panel)
-        self._split.setStretchFactor(0, 3)
-        self._split.setStretchFactor(1, 1)
+        self.tabs.setMinimumWidth(WHATSAPP_MIN_WIDTH)
+        self._split.setCollapsible(0, False)
         self.setCentralWidget(self._split)
+        self._layout_split()
+
+    def _layout_split(self) -> None:
+        """WhatsApp fica com a maior parte da largura; o painel, uma coluna lateral.
+        (Sem isso o painel podia empurrar o WhatsApp para ~120 px e ele não desenhava as mensagens.)"""
+        self.panel.setMinimumWidth(PANEL_MIN_WIDTH)
+        self.panel.setMaximumWidth(PANEL_MAX_WIDTH)
+        self._split.setStretchFactor(0, 1)
+        self._split.setStretchFactor(1, 0)
+        total = max(self.width(), WHATSAPP_MIN_WIDTH + PANEL_MIN_WIDTH)
+        side = min(PANEL_MAX_WIDTH, max(PANEL_MIN_WIDTH, total // 4))
+        self._split.setSizes([total - side, side])
 
     def set_panel(self, panel: QWidget) -> None:
         """Troca o painel lateral (o Painel do Claude precisa das contas, criadas aqui)."""
@@ -47,6 +62,7 @@ class MainWindow(QMainWindow):
         if old is not None and old is not panel:
             old.deleteLater()
         self.panel = panel
+        self._layout_split()
 
     def closeEvent(self, e) -> None:
         """Ao fechar, a conversa aberta pelo app e não enviada volta a ficar não lida."""

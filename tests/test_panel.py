@@ -431,6 +431,20 @@ def test_main_window_set_panel(qtbot, tmp_path):
     assert w.tabs.currentIndex() == 2
 
 
+def test_whatsapp_keeps_most_of_the_width(qtbot, tmp_path):
+    """Numa conta real o painel empurrou o WhatsApp para ~120 px e ele não desenhava as mensagens."""
+    from zapzap_claude.ui.main_window import MainWindow, WHATSAPP_MIN_WIDTH
+    w = MainWindow(tmp_path, load=False)
+    qtbot.addWidget(w)
+    w.set_panel(Panel(tmp_path, [a.bridge for a in w.accounts], show_account=w.show_account))
+    w.resize(1400, 860)
+    w.show()
+    qtbot.waitExposed(w)
+    tabs_w, panel_w = w._split.sizes()
+    assert tabs_w >= WHATSAPP_MIN_WIDTH
+    assert tabs_w > 2 * panel_w
+
+
 # ---- conversa aberta e não enviada volta a ficar não lida ao sair dela ----
 
 def test_switching_items_skips_previous_once(qtbot, panel_with_fakes, fakes):

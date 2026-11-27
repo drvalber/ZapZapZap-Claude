@@ -17,7 +17,7 @@
   <div id="pane-side">
     <div role="grid" aria-label="Lista de conversas" id="list"></div>
   </div>
-  <div id="main"><header></header><div id="msgs"></div><footer><div contenteditable="true" role="textbox" data-tab="10"></div></footer></div>
+  <div id="main"><header></header><div id="msgs"></div><footer><div contenteditable="true" role="textbox" data-tab="10"></div><span id="send-slot"></span></footer></div>
 </div>
 
 <script>
@@ -93,6 +93,59 @@
     if (ASYNC) setTimeout(function () { document.getElementById("msgs").innerHTML = html; }, 300);
     else document.getElementById("msgs").innerHTML = html;
   }
+
+  // ---- compose / envio (emula o WhatsApp: Enter envia, Shift+Enter quebra linha) ----
+  window.__sent = [];
+  window.__noSendButton = false;
+  window.__menuOpened = 0;
+  function box() { return document.querySelector('footer div[contenteditable="true"]'); }
+  window.__composeText = function () { return box().innerText.replace(/\r\n/g, "\n").replace(/\s+$/, ""); };
+  window.__setCompose = function (t) { box().textContent = t; syncSend(); };
+  function doSend() {
+    var t = window.__composeText();
+    if (!t) return;
+    window.__sent.push(t);
+    box().innerHTML = "";
+    syncSend();
+  }
+  // o botao Enviar so existe com texto na caixa (como no WhatsApp real)
+  function syncSend() {
+    var slot = document.getElementById("send-slot");
+    if (window.__composeText() && !window.__noSendButton) {
+      if (!slot.firstChild) {
+        slot.innerHTML = '<button aria-label="Enviar"><span data-icon="send"></span></button>';
+        slot.firstChild.addEventListener("click", doSend);
+      }
+    } else slot.innerHTML = "";
+  }
+  box().addEventListener("input", syncSend);
+  box().addEventListener("keydown", function (ev) {
+    if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); doSend(); }
+    else if (ev.key === "Enter" && ev.shiftKey) { ev.preventDefault(); document.execCommand("insertLineBreak"); }
+  });
+
+  // ---- menu de contexto da linha: "Marcar como nao lida" ----
+  document.getElementById("list").addEventListener("contextmenu", function (ev) {
+    var row = ev.target.closest('[role="listitem"]');
+    if (!row) return;
+    ev.preventDefault();
+    window.__menuOpened++;
+    var old = document.getElementById("ctx"); if (old) old.remove();
+    var r = ROWS.filter(function (x) { return x.key === row.dataset.chat; })[0];
+    var label = r.unread ? "Marcar como lida" : "Marcar como não lida";
+    var m = document.createElement("div");
+    m.id = "ctx"; m.setAttribute("role", "application");
+    m.innerHTML = '<ul><li><div role="button">Arquivar conversa</div></li><li><div role="button">' + label + '</div></li></ul>';
+    document.body.appendChild(m);
+    m.addEventListener("click", function (e) {
+      var b = e.target.closest('[role="button"]');
+      if (b && b.textContent === "Marcar como não lida") { r.unread = "manual"; renderList(); }
+      m.remove();
+    });
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") { var m = document.getElementById("ctx"); if (m) m.remove(); }
+  });
 
   document.getElementById("list").addEventListener("click", function (ev) {
     var row = ev.target.closest('[role="listitem"]');

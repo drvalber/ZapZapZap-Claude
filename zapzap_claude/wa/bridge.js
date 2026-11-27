@@ -24,8 +24,14 @@
     headerTitle: "#main header span[title]",
     message: "#main [data-id]",                    // data-id: <true|false>_<numero>@c.us_<hash>
     messageText: "span.selectable-text",
-    messagePrePlain: "[data-pre-plain-text]"       // "[10:32, 27/11/2026] Maria: "
+    messagePrePlain: "[data-pre-plain-text]",      // "[10:32, 27/11/2026] Maria: "
+    // --- envio (so na conversa ja aberta) ---
+    composeBox: 'footer div[contenteditable="true"], footer div[role="textbox"]',
+    sendButton: 'footer button[aria-label="Enviar"], footer button[aria-label="Send"], footer [data-icon="send"], footer [data-icon="wds-ic-send-filled"]',
+    // --- menu de contexto da linha (clique direito) ---
+    rowMenuItem: '[role="application"] li, [role="application"] div[role="button"], [role="application"] [role="menuitem"]'
   };
+  var MARK_UNREAD_RE = /marcar como n[ãa]o lida|mark as unread/i;
   // data-icon (substring) -> tipo de midia (mesmos valores de models.ChatRef.media)
   var MEDIA_ICONS = [
     ["ptt", "audio"], ["audio", "audio"], ["mic", "audio"],
@@ -36,6 +42,9 @@
   var PHONE_RE = /^(?:true|false)_(\d+)@c\.us_/;
   var SCROLL_SETTLE_MS = 150;
   var OPEN_TIMEOUT_MS = 4000;
+  var SEND_BUTTON_TIMEOUT_MS = 2000;
+  var MENU_TIMEOUT_MS = 1500;
+  var NONEMPTY_ERR = "caixa de texto já tem conteúdo";
   var EMPTY_CHAT_GRACE_MS = 1500;   // espera mensagens aparecerem antes de assumir conversa vazia
   // ===================================================================
 
@@ -92,6 +101,24 @@
         isGroup: !!$(SEL.groupIcon, row), media: mediaOf(row)
       }
     };
+  }
+
+  function fire(target, types) {
+    types.forEach(function (type) {
+      target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+    });
+  }
+  // Normaliza \r\n e ignora espacos/quebras finais (unica tolerancia ao comparar texto).
+  function normText(t) { return String(t).replace(/\r\n?/g, "\n").replace(/\s+$/, ""); }
+  function composeText(box) { return normText(box.innerText || box.textContent || ""); }
+  async function waitFor(fn, ms) {
+    var end = Date.now() + ms;
+    while (Date.now() < end) {
+      var v = fn();
+      if (v) return v;
+      await sleep(50);
+    }
+    return fn() || null;
   }
 
   var staleIds = [];   // data-ids da conversa anterior que ainda podem estar no DOM
@@ -201,6 +228,65 @@
       // nao confirmou: leituras futuras ignoram as mensagens da conversa anterior
       if (!sameChat) staleIds = prevIds;
       return false;
+    },
+
+    // Digita na caixa da conversa ABERTA e clica Enviar. Uma unica mensagem: quebras de
+    // linha viram insertLineBreak (equivale a Shift+Enter), nunca Enter. Nunca abre conversas.
+    sendText: async function (text) {
+      text = normText(text);
+      if (!text.trim()) return { ok: false, error: "texto vazio" };
+      var box = $(SEL.composeBox);
+      if (!box) return { ok: false, error: "caixa de texto não encontrada" };
+      if (composeText(box).trim()) return { ok: false, error: NONEMPTY_ERR };
+      box.focus();
+      var lines = text.split("\n");
+      for (var i = 0; i < lines.length; i++) {
+        if (i > 0) document.execCommand("insertLineBreak");
+        if (lines[i]) document.execCommand("insertText", false, lines[i]);
+      }
+      if (composeText(box) !== text) {
+        return { ok: false, error: "texto da caixa difere do pedido; não enviado" };
+      }
+      var btn = await waitFor(function () {
+        var el = $(SEL.sendButton);
+        return el ? (el.closest("button") || el) : null;
+      }, SEND_BUTTON_TIMEOUT_MS);
+      if (!btn) return { ok: false, error: "botão Enviar não encontrado" };
+      // reconfere logo antes de clicar (o usuario pode ter mexido na caixa)
+      if (composeText(box) !== text) return { ok: false, error: "texto da caixa mudou; não enviado" };
+      btn.click();
+      return { ok: true };
+    },
+
+    // Marca a conversa como nao lida pelo menu de contexto da linha, sem abri-la.
+    // Recusa (false) se o titulo for ausente ou ambiguo.
+    markUnread: async function (title) {
+      if ((await api.titleCount(title)) !== 1) return false;
+      var found = false;
+      await walk(function () {
+        var row = rows().filter(function (r) { return rowTitle(r) === title; })[0];
+        if (!row) return false;
+        var target = $(SEL.rowCell, row) || row;
+        target.dispatchEvent(new MouseEvent("contextmenu", {
+          bubbles: true, cancelable: true, view: window, button: 2, buttons: 2
+        }));
+        found = true;
+        return true;
+      });
+      if (!found) return false;
+      var item = await waitFor(function () {
+        var items = $$(SEL.rowMenuItem).filter(function (e) { return MARK_UNREAD_RE.test(txt(e)); });
+        // o mais interno que casa (li > div[role=button])
+        return items.filter(function (e) {
+          return !items.some(function (o) { return o !== e && e.contains(o); });
+        })[0] || null;
+      }, MENU_TIMEOUT_MS);
+      if (!item) {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        return false;
+      }
+      fire(item, ["mousedown", "mouseup", "click"]);
+      return true;
     },
 
     currentChat: function () {

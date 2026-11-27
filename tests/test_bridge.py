@@ -118,3 +118,60 @@ def test_wait_timeout_raises_bridge_error(bridge):
     bridge.wait_js("window.__zzc.hang = () => new Promise(() => {}); 1")
     with pytest.raises(BridgeError, match="timeout"):
         bridge.wait("hang", timeout_ms=300)
+
+
+# ---- Task 6: envio e remarcar como nao lida ----
+
+def test_multiline_is_one_message(bridge):
+    assert bridge.wait("openChat", "Maria") is True
+    assert bridge.wait("sendText", "Olá!\nLinha 2\r\n\nLinha 4")["ok"] is True
+    assert bridge.wait_js("window.__sent") == ["Olá!\nLinha 2\n\nLinha 4"]
+    assert bridge.wait_js("window.__composeText()") == ""
+
+
+def test_single_line_send(bridge):
+    bridge.wait("openChat", "Maria")
+    assert bridge.wait("sendText", "Atendemos sim.") == {"ok": True}
+    assert bridge.wait_js("window.__sent") == ["Atendemos sim."]
+
+
+def test_does_not_overwrite_user_text(bridge):
+    bridge.wait("openChat", "Maria")
+    bridge.wait_js("window.__setCompose('rascunho meu'); 1")
+    res = bridge.wait("sendText", "resposta")
+    assert res == {"ok": False, "error": "caixa de texto já tem conteúdo"}
+    assert bridge.wait_js("window.__sent") == []
+    assert bridge.wait_js("window.__composeText()") == "rascunho meu"
+
+
+def test_send_without_compose_box_reports_error(bridge):
+    bridge.wait_js("document.querySelector('footer').remove(); 1")
+    res = bridge.wait("sendText", "oi")
+    assert res["ok"] is False and res["error"]
+    assert bridge.wait_js("window.__sent") == []
+
+
+def test_send_without_send_button_reports_error(bridge):
+    bridge.wait("openChat", "Maria")
+    bridge.wait_js("window.__noSendButton = true; 1")
+    res = bridge.wait("sendText", "oi")
+    assert res["ok"] is False and res["error"]
+    assert bridge.wait_js("window.__sent") == []
+
+
+def test_send_does_not_open_chats(bridge):
+    bridge.wait("sendText", "oi")
+    assert bridge.wait_js("clicks") == []
+
+
+def test_mark_unread(bridge):
+    assert bridge.wait("markUnread", "João") is True
+    items = {i["title"]: i for i in bridge.wait("listUnread")}
+    assert "João" in items and items["João"]["unread"] is None
+    assert bridge.wait_js("clicks") == []  # nao abriu a conversa
+
+
+def test_mark_unread_refuses_ambiguous_and_missing(bridge_dup):
+    assert bridge_dup.wait("markUnread", "Carlos") is False
+    assert bridge_dup.wait("markUnread", "Ninguem") is False
+    assert bridge_dup.wait_js("window.__menuOpened") in (0, None)

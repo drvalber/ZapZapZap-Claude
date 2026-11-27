@@ -48,6 +48,16 @@ class MainWindow(QMainWindow):
             old.deleteLater()
         self.panel = panel
 
+    def closeEvent(self, e) -> None:
+        """Ao fechar, a conversa aberta pelo app e não enviada volta a ficar não lida."""
+        leave = getattr(self.panel, "leave_current", None)
+        if leave is not None:
+            try:
+                leave()
+            except Exception:  # noqa: BLE001 - fechar a janela nunca deve falhar
+                pass
+        super().closeEvent(e)
+
     def show_account(self, i: int) -> None:
         self.tabs.setCurrentIndex(i)
 

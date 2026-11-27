@@ -429,3 +429,112 @@ def test_main_window_set_panel(qtbot, tmp_path):
     assert w.centralWidget().widget(1) is p
     p._show_account(2)
     assert w.tabs.currentIndex() == 2
+
+
+# ---- conversa aberta e não enviada volta a ficar não lida ao sair dela ----
+
+def test_switching_items_skips_previous_once(qtbot, panel_with_fakes, fakes):
+    p = panel_with_fakes
+    do_triage(qtbot, p)
+    select(p, "Ana")
+    assert fakes.skip_calls == []
+    select(p, "Bia")
+    assert fakes.skip_calls == ["Ana"]
+    select(p, "Caio")
+    assert fakes.skip_calls == ["Ana", "Bia"]
+
+
+def test_switching_after_refusal_does_not_skip(qtbot, panel_with_fakes, fakes):
+    # recusa no preparo: send_flow já remarcou como não lida
+    p = panel_with_fakes
+    do_triage(qtbot, p)
+    fakes.prepare_result["Ana"] = Refused("contato não encontrado na lista")
+    select(p, "Ana")
+    select(p, "Bia")
+    assert fakes.skip_calls == []
+
+
+def test_no_skip_after_send_or_explicit_skip(qtbot, panel_with_fakes, fakes):
+    p = panel_with_fakes
+    do_triage(qtbot, p)
+    select(p, "Ana")
+    p.send_btn.click()
+    select(p, "Bia")
+    assert fakes.skip_calls == []
+    p.skip_btn.click()
+    assert fakes.skip_calls == ["Bia"]
+    select(p, "Caio")
+    assert fakes.skip_calls == ["Bia"]
+
+
+def test_no_double_skip_after_failed_send(qtbot, panel_with_fakes, fakes):
+    p = panel_with_fakes
+    do_triage(qtbot, p)
+    select(p, "Ana")
+    fakes.send_result = Refused("não enviado: falhou")  # send_flow já remarcou
+    p.send_btn.click()
+    select(p, "Bia")
+    assert fakes.skip_calls == []
+
+
+def test_triage_with_open_item_skips_it(qtbot, panel_with_fakes, fakes):
+    p = panel_with_fakes
+    do_triage(qtbot, p)
+    select(p, "Ana")
+    do_triage(qtbot, p)
+    assert fakes.skip_calls == ["Ana"]
+    do_triage(qtbot, p)
+    assert fakes.skip_calls == ["Ana"]
+
+
+def test_mark_personal_skips_once(qtbot, panel_with_fakes, fakes):
+    p = panel_with_fakes
+    do_triage(qtbot, p)
+    select(p, "Ana")
+    p.personal_btn.click()
+    select(p, "Bia")
+    assert fakes.skip_calls == ["Ana"]
+
+
+def test_move_keeps_conversation_open_then_leaving_skips(qtbot, panel_with_fakes, fakes):
+    p = panel_with_fakes
+    do_triage(qtbot, p)
+    select(p, "Ana")
+    p.move_current("manual")  # continua aberta para responder direto no WhatsApp
+    assert fakes.skip_calls == []
+    select(p, "Bia")
+    assert fakes.skip_calls == ["Ana"]
+
+
+def test_sequence_skip_not_doubled(qtbot, panel_with_fakes, fakes):
+    p = panel_with_fakes
+    do_triage(qtbot, p)
+    p.sequence_btn.click()
+    p.skip_btn.click()  # Ana -> Bia
+    p.send_btn.click()  # Bia enviada -> Caio
+    assert fakes.skip_calls == ["Ana"]
+
+
+def test_close_window_skips_current(qtbot, tmp_path, make_panel, fakes):
+    from zapzap_claude.ui.main_window import MainWindow
+    p = make_panel([FakeBridge(chats=[chat("Ana")]), FakeBridge(), FakeBridge()])
+    w = MainWindow(tmp_path, load=False)
+    qtbot.addWidget(w)
+    w.set_panel(p)
+    do_triage(qtbot, p)
+    select(p, "Ana")
+    w.close()
+    assert fakes.skip_calls == ["Ana"]
+
+
+def test_close_window_without_open_item(qtbot, tmp_path, make_panel, fakes):
+    from zapzap_claude.ui.main_window import MainWindow
+    p = make_panel([FakeBridge(chats=[chat("Ana")]), FakeBridge(), FakeBridge()])
+    w = MainWindow(tmp_path, load=False)
+    qtbot.addWidget(w)
+    w.set_panel(p)
+    do_triage(qtbot, p)
+    select(p, "Ana")
+    p.skip_btn.click()
+    w.close()
+    assert fakes.skip_calls == ["Ana"]

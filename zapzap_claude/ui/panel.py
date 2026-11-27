@@ -54,6 +54,9 @@ class Panel(QWidget):
         self.sequence = False
         self._jobs: set = set()  # mantém os jobs vivos até o sinal chegar
         self._just_opened: TriageItem | None = None  # evita reabrir no itemClicked do mesmo clique
+        # A conversa do item atual foi aberta no WhatsApp pelo app e ainda não foi enviada nem
+        # remarcada: ao sair dela (outro item, Triar, fechar a janela) o app a remarca como não lida.
+        self._opened_unsent = False
         self._build_ui()
         self.refresh()
         self._render_detail(set_text=True)
@@ -180,9 +183,27 @@ class Panel(QWidget):
         job.signals.failed.connect(lambda m: finish(on_fail, m))
         self._pool.start(job)
 
+    def leave_current(self) -> None:
+        """Sai do item atual: se a conversa foi aberta e não enviada, remarca como não lida (uma vez)."""
+        if not self._opened_unsent or self.current is None:
+            self._opened_unsent = False
+            return
+        item = self.current
+        self._opened_unsent = False
+        was_busy = self.busy
+        self._set_busy(True)
+        try:
+            self._skip(item, self.bridges)
+        finally:
+            self._set_busy(was_busy)
+        if self.current is item:
+            self.prepared = None
+            self._render_detail(set_text=False)
+
     def start_triage(self) -> None:
         if self.busy:
             return
+        self.leave_current()
         self._set_busy(True)
         self._say("Lendo conversas…")
         chats, lines, any_ready = self._collect(range(len(self.bridges)))
@@ -287,6 +308,7 @@ class Panel(QWidget):
         self._open(item)
 
     def _open(self, item: TriageItem) -> None:
+        self.leave_current()
         self.current, self.prepared = item, None
         self._show_account(item.ref.account)
         self._say("")
@@ -302,6 +324,8 @@ class Panel(QWidget):
             except BridgeError as e:
                 res = Refused(f"erro de comunicação com o WhatsApp: {e}")
             except Exception as e:  # noqa: BLE001 - mensagem legível, sem conteúdo de conversa
+                # a conversa pode ter sido aberta antes do erro: remarca ao sair dela
+                self._opened_unsent = True
                 res = Refused(f"erro inesperado ao preparar ({type(e).__name__}); responda manualmente")
             if self.current is not item:  # trocou de item durante a espera (fila desabilitada)
                 return
@@ -314,6 +338,7 @@ class Panel(QWidget):
                     retriage_reason = reason
                 return
             self.prepared = res
+            self._opened_unsent = True
             self._render_detail(set_text=True)
             if item.group == "manual":
                 self._say("Conversa aberta — se não responder agora, clique Pular para manter como não lida.")
@@ -368,6 +393,8 @@ class Panel(QWidget):
         nxt = self._next_in_sequence()
         self._set_busy(True)
         retriage_reason = None
+        # enviado: fica lida; recusado: send_flow já remarcou como não lida
+        self._opened_unsent = False
         try:
             res = self._send(prepared, text, item, self.bridges, self.disclaimers, self._today())
             if isinstance(res, Refused):
@@ -389,6 +416,7 @@ class Panel(QWidget):
         if self.busy or self.current is None:
             return
         item, nxt = self.current, self._next_in_sequence()
+        self._opened_unsent = False
         self._set_busy(True)
         try:
             self._skip(item, self.bridges)
@@ -413,6 +441,7 @@ class Panel(QWidget):
         nxt = self._next_in_sequence()
         self.personal.add(it.ref.title, phone)
         it.group, it.personal, it.summary, it.draft, it.note = "manual", True, "pessoal", "", ""
+        self._opened_unsent = False
         self._set_busy(True)
         try:
             self._skip(it, self.bridges)

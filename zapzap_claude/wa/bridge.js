@@ -14,6 +14,7 @@
     // linhas da lista lateral (variam entre role=listitem e role=row conforme a versao)
     chatRow: '#pane-side [role="listitem"], #pane-side [role="row"]',
     qr: 'canvas[aria-label*="QR" i], [data-ref]',
+    rowCell: '[role="gridcell"]',                 // alvo do clique dentro da linha
     title: "span[title]",                          // titulo da conversa dentro da linha
     preview: "span[dir]:not([title])",             // previa da ultima mensagem
     unreadBadge: '[aria-label*="não lida" i], [aria-label*="nao lida" i], [aria-label*="unread" i]',
@@ -35,6 +36,7 @@
   var PHONE_RE = /^(?:true|false)_(\d+)@c\.us_/;
   var SCROLL_SETTLE_MS = 150;
   var OPEN_TIMEOUT_MS = 4000;
+  var EMPTY_CHAT_GRACE_MS = 1500;   // espera mensagens aparecerem antes de assumir conversa vazia
   // ===================================================================
 
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -92,6 +94,60 @@
     };
   }
 
+  var staleIds = [];   // data-ids da conversa anterior que ainda podem estar no DOM
+
+  function headerTitle() {
+    var h = $(SEL.headerTitle);
+    return h ? (h.getAttribute("title") || txt(h)) : "";
+  }
+  function messageEls() {
+    return $$(SEL.message).filter(function (e) {
+      var id = e.getAttribute("data-id") || "";
+      return /^(true|false)_/.test(id) && !e.querySelector(SEL.message) && staleIds.indexOf(id) === -1;
+    });
+  }
+  function messageIds() {
+    return $$(SEL.message).map(function (e) { return e.getAttribute("data-id"); });
+  }
+
+  // Percorre a lista lateral de cima a baixo (rolando; a lista e virtualizada), chamando
+  // visit() a cada passo; se visit retornar true, para onde esta. Restaura o scrollTop
+  // original ao terminar sem interrupcao.
+  async function walk(visit) {
+    var pane = $(SEL.paneSide);
+    if (!pane) return;
+    var original = pane.scrollTop;
+    pane.scrollTop = 0;
+    await sleep(SCROLL_SETTLE_MS);
+    var guard = 0;
+    while (guard++ < 1000) {
+      if (visit()) return;
+      if (pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1) break;
+      var before = pane.scrollTop;
+      pane.scrollTop = before + Math.max(1, Math.floor(pane.clientHeight * 0.8));
+      await sleep(SCROLL_SETTLE_MS);
+      if (pane.scrollTop === before) break;
+    }
+    visit();
+    pane.scrollTop = original;
+    await sleep(SCROLL_SETTLE_MS);
+  }
+
+  // Linhas distintas de toda a lista, deduplicadas entre passos de rolagem pela
+  // identidade titulo|hora|previa (distingue contatos homonimos).
+  async function scanAll() {
+    var seen = {}, out = [];
+    await walk(function () {
+      rows().forEach(function (row) {
+        var r = readRow(row);
+        var key = [r.item.title, r.item.time, r.item.preview].join("|");
+        if (!seen[key]) { seen[key] = true; out.push(r); }
+      });
+      return false;
+    });
+    return out;
+  }
+
   var api = {
     state: function () {
       if ($(SEL.paneSide)) return "ready";
@@ -100,73 +156,68 @@
     },
 
     // Rola a lista lateral ate o fim coletando as nao lidas. Nunca clica em linhas.
+    // Linhas distintas com o mesmo titulo (homonimos) sao mantidas separadas.
     listUnread: async function () {
-      var pane = $(SEL.paneSide);
-      if (!pane) return [];
-      var original = pane.scrollTop;
-      var found = {}, order = [];
-      function collect() {
-        rows().forEach(function (row) {
-          var r = readRow(row);
-          if (r.isUnread && r.item.title && !found[r.item.title]) {
-            found[r.item.title] = r.item;
-            order.push(r.item.title);
-          }
-        });
-      }
-      pane.scrollTop = 0;
-      await sleep(SCROLL_SETTLE_MS);
-      var guard = 0;
-      while (guard++ < 500) {
-        collect();
-        if (pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1) break;
-        var before = pane.scrollTop;
-        pane.scrollTop = before + Math.max(1, Math.floor(pane.clientHeight * 0.8));
-        await sleep(SCROLL_SETTLE_MS);
-        if (pane.scrollTop === before) break;
-      }
-      collect();
-      pane.scrollTop = original;
-      return order.map(function (t) { return found[t]; });
+      var out = [];
+      (await scanAll()).forEach(function (r) { if (r.isUnread && r.item.title) out.push(r.item); });
+      return out;
     },
 
-    titleCount: function (title) {
-      return rows().filter(function (r) { return rowTitle(r) === title; }).length;
+    // Quantas linhas distintas (em toda a lista rolavel) tem exatamente esse titulo.
+    titleCount: async function (title) {
+      return (await scanAll()).filter(function (r) { return r.item.title === title; }).length;
     },
 
+    // Abre a conversa. Recusa (false) se o titulo for ausente ou ambiguo (!= 1 linha).
     openChat: async function (title) {
-      var row = rows().filter(function (r) { return rowTitle(r) === title; })[0];
-      if (!row) return false;
-      var target = $('[role="gridcell"]', row) || row;
-      ["mousedown", "mouseup", "click"].forEach(function (type) {
-        target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+      if ((await api.titleCount(title)) !== 1) return false;
+      var prevTitle = headerTitle();
+      var prevIds = messageIds();
+      var clicked = false;
+      await walk(function () {
+        var row = rows().filter(function (r) { return rowTitle(r) === title; })[0];
+        if (!row) return false;
+        var target = $(SEL.rowCell, row) || row;
+        ["mousedown", "mouseup", "click"].forEach(function (type) {
+          target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+        });
+        clicked = true;
+        return true;
       });
-      var deadline = Date.now() + OPEN_TIMEOUT_MS;
+      if (!clicked) return false;
+      var sameChat = prevTitle === title;
+      var started = Date.now();
+      var deadline = started + OPEN_TIMEOUT_MS;
       while (Date.now() < deadline) {
-        var h = $(SEL.headerTitle);
-        if (h && (h.getAttribute("title") || txt(h)) === title) return true;
+        if (headerTitle() === title) {
+          // o cabecalho pode trocar antes das mensagens: espera as antigas sairem do DOM
+          var now = messageIds();
+          var stillOld = !sameChat && prevIds.some(function (id) { return now.indexOf(id) !== -1; });
+          var waitingFirst = !sameChat && now.length === 0 && Date.now() - started < EMPTY_CHAT_GRACE_MS;
+          if (!stillOld && !waitingFirst) { staleIds = []; return true; }
+        }
         await sleep(50);
       }
+      // nao confirmou: leituras futuras ignoram as mensagens da conversa anterior
+      if (!sameChat) staleIds = prevIds;
       return false;
     },
 
     currentChat: function () {
-      var h = $(SEL.headerTitle);
-      if (!h) return { title: "", phone: null };
+      var title = headerTitle();
+      if (!title) return { title: "", phone: null };
       var phone = null;
-      var msgs = $$(SEL.message);
+      var msgs = messageEls();
       for (var i = 0; i < msgs.length && !phone; i++) {
         var m = (msgs[i].getAttribute("data-id") || "").match(PHONE_RE);
         if (m) phone = m[1];
       }
-      return { title: h.getAttribute("title") || txt(h), phone: phone };
+      return { title: title, phone: phone };
     },
 
     lastMessages: function (n) {
-      var els = $$(SEL.message).filter(function (e) {
-        return /^(true|false)_/.test(e.getAttribute("data-id") || "") && !e.querySelector(SEL.message);
-      });
-      return els.slice(-n).map(function (el) {
+      if (!(n > 0)) return [];
+      return messageEls().slice(-n).map(function (el) {
         var pre = $(SEL.messagePrePlain, el);
         var tm = pre ? (pre.getAttribute("data-pre-plain-text").match(/\[(\d{1,2}:\d{2})/) || [])[1] : "";
         var t = $(SEL.messageText, el);

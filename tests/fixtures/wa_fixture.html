@@ -8,60 +8,38 @@
   /* Pane pequeno de proposito: forca a rolagem para achar todas as linhas. */
   #pane-side { width: 300px; height: 150px; overflow-y: auto; }
   #main { flex: 1; }
-  [role="listitem"] { height: 60px; box-sizing: border-box; border-bottom: 1px solid #ddd; }
+  #list { position: relative; }
+  [role="listitem"] { position: absolute; left: 0; right: 0; height: 60px; box-sizing: border-box; border-bottom: 1px solid #ddd; }
 </style>
 </head>
 <body>
 <div id="app">
   <div id="pane-side">
-    <div role="grid" aria-label="Lista de conversas">
-      <div role="listitem" data-chat="maria">
-        <div role="gridcell" aria-colindex="2">
-          <div><span dir="auto" title="Maria">Maria</span><div>10:32</div></div>
-          <div><span dir="ltr">Vocês atendem Unimed?</span>
-            <span aria-label="2 mensagens não lidas">2</span></div>
-        </div>
-        <span data-icon="default-user"></span>
-      </div>
-      <div role="listitem" data-chat="unknown">
-        <div role="gridcell" aria-colindex="2">
-          <div><span dir="auto" title="+55 11 98888-7777">+55 11 98888-7777</span><div>09:15</div></div>
-          <div><span dir="ltr">Bom dia</span>
-            <span aria-label="Marcada como não lida"></span></div>
-        </div>
-        <span data-icon="default-user"></span>
-      </div>
-      <div role="listitem" data-chat="familia">
-        <div role="gridcell" aria-colindex="2">
-          <div><span dir="auto" title="Família">Família</span><div>Ontem</div></div>
-          <div><span dir="ltr">Quem leva o bolo?</span>
-            <span aria-label="3 mensagens não lidas">3</span></div>
-        </div>
-        <span data-icon="default-group"></span>
-      </div>
-      <div role="listitem" data-chat="joao">
-        <div role="gridcell" aria-colindex="2">
-          <div><span dir="auto" title="João">João</span><div>08:00</div></div>
-          <div><span dir="ltr">Obrigado!</span></div>
-        </div>
-        <span data-icon="default-user"></span>
-      </div>
-      <div role="listitem" data-chat="pedro">
-        <div role="gridcell" aria-colindex="2">
-          <div><span dir="auto" title="Pedro">Pedro</span><div>07:45</div></div>
-          <div><span data-icon="audio-status"></span><span dir="ltr">0:12</span>
-            <span aria-label="1 mensagem não lida">1</span></div>
-        </div>
-        <span data-icon="default-user"></span>
-      </div>
-    </div>
+    <div role="grid" aria-label="Lista de conversas" id="list"></div>
   </div>
-
-  <div id="main"></div>
+  <div id="main"><header></header><div id="msgs"></div><footer><div contenteditable="true" role="textbox" data-tab="10"></div></footer></div>
 </div>
 
 <script>
-  // Dados das conversas abertas (data-id no formato real: <false|true>_<numero>@c.us_<hash>).
+  var Q = new URLSearchParams(location.search);
+  var ASYNC = Q.has("async"), DUP = Q.has("dup");
+  var ROW_H = 60;
+
+  // Linhas da lista. unread: numero | "manual" | 0 (lida). media/icon como no DOM real.
+  var ROWS = [];
+  for (var i = 1; i <= 6; i++) ROWS.push({ key: "f" + i, title: "Contato " + i, time: "06:0" + i, preview: "msg " + i, unread: 0 });
+  ROWS.push({ key: "maria", title: "Maria", time: "10:32", preview: "Vocês atendem Unimed?", unread: 2 });
+  ROWS.push({ key: "unknown", title: "+55 11 98888-7777", time: "09:15", preview: "Bom dia", unread: "manual" });
+  ROWS.push({ key: "f7", title: "Contato 7", time: "06:07", preview: "msg 7", unread: 0 });
+  ROWS.push({ key: "familia", title: "Família", time: "Ontem", preview: "Quem leva o bolo?", unread: 3, group: true });
+  ROWS.push({ key: "joao", title: "João", time: "08:00", preview: "Obrigado!", unread: 0 });
+  ROWS.push({ key: "f8", title: "Contato 8", time: "06:08", preview: "msg 8", unread: 0 });
+  ROWS.push({ key: "pedro", title: "Pedro", time: "07:45", preview: "0:12", unread: 1, icon: "audio-status" });
+  if (DUP) {
+    ROWS.push({ key: "carlos1", title: "Carlos", time: "07:00", preview: "Preciso de consulta", unread: 1 });
+    ROWS.push({ key: "carlos2", title: "Carlos", time: "06:30", preview: "Bom dia, doutor", unread: 4 });
+  }
+
   var CHATS = {
     maria: { title: "Maria", msgs: [
       { id: "false_5511977776666@c.us_A1", pre: "[10:30, 27/11/2026] Maria: ", text: "Oi, tudo bem?" },
@@ -71,29 +49,56 @@
     ]},
     familia: { title: "Família", msgs: [
       { id: "false_120363000000000000@g.us_B1_5511911112222@c.us", pre: "[09:00, 26/11/2026] Ana: ", text: "Quem leva o bolo?" }
+    ]},
+    carlos1: { title: "Carlos", msgs: [
+      { id: "false_5511955554444@c.us_C1", pre: "[07:00, 27/11/2026] Carlos: ", text: "Preciso de consulta" }
     ]}
   };
   var clicks = [];
 
+  // Lista virtualizada: so as linhas dentro da janela visivel existem no DOM.
+  function renderList() {
+    var pane = document.getElementById("pane-side"), list = document.getElementById("list");
+    list.style.height = (ROWS.length * ROW_H) + "px";
+    var first = Math.floor(pane.scrollTop / ROW_H);
+    var last = Math.ceil((pane.scrollTop + pane.clientHeight) / ROW_H) - 1;
+    var html = "";
+    for (var i = Math.max(0, first); i <= Math.min(ROWS.length - 1, last); i++) {
+      var r = ROWS[i], badge = "";
+      if (r.unread === "manual") badge = '<span aria-label="Marcada como não lida"></span>';
+      else if (r.unread) badge = '<span aria-label="' + r.unread + (r.unread === 1 ? " mensagem não lida" : " mensagens não lidas") + '">' + r.unread + '</span>';
+      html += '<div role="listitem" data-chat="' + r.key + '" style="top:' + (i * ROW_H) + 'px">' +
+        '<div role="gridcell" aria-colindex="2">' +
+        '<div><span dir="auto" title="' + r.title + '">' + r.title + '</span><div>' + r.time + '</div></div>' +
+        '<div>' + (r.icon ? '<span data-icon="' + r.icon + '"></span>' : '') + '<span dir="ltr">' + r.preview + '</span>' + badge + '</div>' +
+        '</div><span data-icon="' + (r.group ? "default-group" : "default-user") + '"></span></div>';
+    }
+    list.innerHTML = html;
+  }
+  document.getElementById("pane-side").addEventListener("scroll", renderList);
+  renderList();
+
   function renderChat(key) {
-    var c = CHATS[key];
-    if (!c) { document.getElementById("main").innerHTML = ""; return; }
-    var html = '<header><span dir="auto" title="' + c.title + '">' + c.title + '</span></header><div role="application">';
+    var c = CHATS[key] || { title: ROWS.filter(function (r) { return r.key === key; })[0].title, msgs: [] };
+    document.querySelector("#main header").innerHTML = '<span dir="auto" title="' + c.title + '">' + c.title + '</span>';
+    var html = '<div role="application">';
     c.msgs.forEach(function (m) {
       html += '<div role="row"><div data-id="' + m.id + '">';
       if (m.icon) html += '<span data-icon="' + m.icon + '"></span>';
       if (m.text) html += '<div class="copyable-text" data-pre-plain-text="' + m.pre + '"><span class="selectable-text"><span>' + m.text + '</span></span></div>';
       html += '</div></div>';
     });
-    html += '</div><footer><div contenteditable="true" role="textbox" data-tab="10"></div></footer>';
-    document.getElementById("main").innerHTML = html;
+    html += '</div>';
+    // modo async: o cabecalho troca na hora, mas as mensagens antigas ficam um tempo
+    if (ASYNC) setTimeout(function () { document.getElementById("msgs").innerHTML = html; }, 300);
+    else document.getElementById("msgs").innerHTML = html;
   }
 
-  document.querySelectorAll('[role="listitem"]').forEach(function (row) {
-    row.addEventListener("click", function () {
-      clicks.push(row.dataset.chat);
-      renderChat(row.dataset.chat);
-    });
+  document.getElementById("list").addEventListener("click", function (ev) {
+    var row = ev.target.closest('[role="listitem"]');
+    if (!row) return;
+    clicks.push(row.dataset.chat);
+    renderChat(row.dataset.chat);
   });
 </script>
 </body>

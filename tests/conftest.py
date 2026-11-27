@@ -33,14 +33,35 @@ def _make_wait_js(page):
     return wait_js
 
 
-@pytest.fixture
-def bridge(qtbot):
+def _make_bridge(qtbot, query: str = ""):
     view = QWebEngineView()
     page = QWebEnginePage(view)
     view.setPage(page)
     qtbot.addWidget(view)
     b = WABridge(page)  # injeta bridge.js antes do carregamento
+    b.view = view  # mantem a view viva
+    view.resize(900, 600)
+    view.show()  # sem pagina visivel o Chromium nao dispara eventos de scroll
     b.wait_js = _make_wait_js(page)
+    url = QUrl.fromLocalFile(str(FIXTURE))
+    url.setQuery(query)
     with qtbot.waitSignal(page.loadFinished, timeout=15000):
-        view.load(QUrl.fromLocalFile(str(FIXTURE)))
-    yield b
+        view.load(url)
+    return b
+
+
+@pytest.fixture
+def bridge(qtbot):
+    return _make_bridge(qtbot)
+
+
+@pytest.fixture
+def bridge_dup(qtbot):
+    """Fixture com dois contatos homonimos nao lidos ('Carlos')."""
+    return _make_bridge(qtbot, "dup")
+
+
+@pytest.fixture
+def bridge_async(qtbot):
+    """Fixture em que as mensagens antigas ficam no DOM por 300ms depois de trocar o cabecalho."""
+    return _make_bridge(qtbot, "async")

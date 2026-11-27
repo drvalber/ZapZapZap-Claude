@@ -2,6 +2,7 @@
 import itertools
 import json
 import logging
+import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -43,19 +44,22 @@ class WABridge(QObject):
         call_id = f"c{next(_ids)}"
         script = (
             "(function(){var R=(window.__zzc_results=window.__zzc_results||{});"
-            f"var id={json.dumps(call_id)};"
+            "var P=(window.__zzc_pending=window.__zzc_pending||{});"
+            f"var id={json.dumps(call_id)};P[id]=1;"
             f"Promise.resolve().then(function(){{return window.__zzc[{json.dumps(fn)}]"
             f"(...{json.dumps(list(args))});}})"
-            ".then(function(v){R[id]={ok:true,v:JSON.stringify(v===undefined?null:v)};},"
-            "function(e){R[id]={ok:false,e:String(e)};});})()"
+            ".then(function(v){if(P[id])R[id]={ok:true,v:JSON.stringify(v===undefined?null:v)};},"
+            "function(e){if(P[id])R[id]={ok:false,e:String(e)};});})()"
         )
         self._page.runJavaScript(script)
         poll = (
             f"(function(){{var R=window.__zzc_results||{{}};var r=R[{json.dumps(call_id)}];"
-            f"if(r){{delete R[{json.dumps(call_id)}];}}return r||null;}})()"
+            f"if(r){{delete R[{json.dumps(call_id)}];delete window.__zzc_pending[{json.dumps(call_id)}];}}"
+            "return r||null;})()"
         )
         timer = QTimer(self)
-        state = {"left": timeout_ms, "done": False}
+        deadline = time.monotonic() + timeout_ms / 1000
+        state = {"done": False}
 
         def finish(err: BridgeError | None, value: Any = None) -> None:
             state["done"] = True
@@ -79,8 +83,13 @@ class WABridge(QObject):
         def tick() -> None:
             if state["done"]:
                 return
-            state["left"] -= POLL_MS
-            if state["left"] <= 0:
+            if time.monotonic() >= deadline:
+                # descarta resultados tardios dessa chamada
+                self._page.runJavaScript(
+                    f"(function(){{var id={json.dumps(call_id)};"
+                    "if(window.__zzc_pending)delete window.__zzc_pending[id];"
+                    "if(window.__zzc_results)delete window.__zzc_results[id];})()"
+                )
                 finish(BridgeError(f"{fn}: timeout"))
                 return
             self._page.runJavaScript(poll, on_result)

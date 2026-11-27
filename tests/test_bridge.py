@@ -18,14 +18,57 @@ def test_list_unread_reads_badges(bridge):
     assert by["Maria"]["isGroup"] is False and by["Maria"]["media"] is None
 
 
-def test_list_unread_scrolls_and_never_opens_chats(bridge):
-    # o pane tem 150px e as linhas 60px: Pedro (5a) so aparece rolando
-    assert bridge.wait_js("document.getElementById('pane-side').scrollHeight > "
-                          "document.getElementById('pane-side').clientHeight")
+def test_list_unread_scrolls_virtualised_list_and_restores_scroll(bridge):
+    # lista virtualizada: Pedro (13a linha) nao existe no DOM ate rolar
+    assert bridge.wait_js("document.querySelectorAll('[role=listitem]').length") <= 3
+    assert bridge.wait_js("document.querySelector('[data-chat=pedro]')") is None
+    bridge.wait_js("document.getElementById('pane-side').scrollTop = 200; 1")
+    items = bridge.wait("listUnread")
+    assert "Pedro" in {i["title"] for i in items}
+    assert bridge.wait_js("document.getElementById('pane-side').scrollTop") == 200
+
+
+def test_list_unread_never_opens_chats(bridge):
     bridge.wait("listUnread")
     assert bridge.wait_js("clicks.length") == 0
-    assert bridge.wait_js("document.querySelector('#main header')") is None
-    assert bridge.wait_js("document.getElementById('pane-side').scrollTop") == 0
+    assert bridge.wait_js("document.querySelector('#main header').innerHTML") == ""
+
+
+def test_list_unread_keeps_homonyms_separate(bridge_dup):
+    items = [i for i in bridge_dup.wait("listUnread") if i["title"] == "Carlos"]
+    assert sorted(i["unread"] for i in items) == [1, 4]
+
+
+def test_title_count_scans_whole_list_and_restores_scroll(bridge_dup):
+    bridge_dup.wait_js("document.getElementById('pane-side').scrollTop = 60; 1")
+    assert bridge_dup.wait("titleCount", "Carlos") == 2
+    assert bridge_dup.wait("titleCount", "Pedro") == 1  # fora da janela renderizada
+    assert bridge_dup.wait_js("document.getElementById('pane-side').scrollTop") == 60
+
+
+def test_open_chat_refuses_ambiguous_title(bridge_dup):
+    assert bridge_dup.wait("openChat", "Carlos") is False
+    assert bridge_dup.wait_js("clicks.length") == 0
+
+
+def test_open_chat_scrolls_to_offscreen_row(bridge):
+    assert bridge.wait("openChat", "Pedro")
+    assert bridge.wait_js("clicks") == ["pedro"]
+
+
+def test_async_rerender_never_returns_stale_phone(bridge_async):
+    assert bridge_async.wait("openChat", "Maria")
+    assert bridge_async.wait("currentChat")["phone"] == "5511977776666"
+    # cabecalho troca na hora; mensagens de Maria ficam ~300ms no DOM
+    assert bridge_async.wait("openChat", "Família")
+    assert bridge_async.wait("currentChat") == {"title": "Família", "phone": None}
+    texts = [m["text"] for m in bridge_async.wait("lastMessages", 10)]
+    assert "Vocês atendem Unimed?" not in texts
+
+
+def test_last_messages_zero_returns_empty(bridge):
+    bridge.wait("openChat", "Maria")
+    assert bridge.wait("lastMessages", 0) == []
 
 
 def test_title_count(bridge):

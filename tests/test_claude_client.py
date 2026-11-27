@@ -102,3 +102,11 @@ def test_prompt_declared_as_package_data():
     from pathlib import Path
     cfg = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())
     assert "prompt_triagem.md" in cfg["tool"]["setuptools"]["package-data"]["zapzap_claude"]
+
+
+def test_prompt_lists_media_values_used_by_bridge():
+    from importlib import resources
+    text = resources.files("zapzap_claude").joinpath("prompt_triagem.md").read_text(encoding="utf-8")
+    for v in ("`imagem`", "`audio`", "`video`", "`documento`", "`figurinha`"):
+        assert v in text
+    assert "foto" not in text

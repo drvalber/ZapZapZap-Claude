@@ -9,11 +9,12 @@ cd /caminho/para/ZapZapZap-Claude
 .venv/bin/python -m zapzap_claude
 ```
 
-Se a pasta `.venv` não existir, recrie-a (precisa do `uv` e do PyQt6 com QtWebEngine instalados no sistema):
+Se a pasta `.venv` não existir, recrie-a (precisa só do `uv`; o PyQt6 e o QtWebEngine ficam dentro da própria pasta do app, sem depender de outros programas do sistema):
 
 ```bash
-uv venv --system-site-packages .venv
-uv pip install --python .venv/bin/python pytest pytest-qt   # só para desenvolvimento/testes
+uv venv .venv
+uv pip install --python .venv/bin/python -e .                 # PyQt6 + PyQt6-WebEngine
+uv pip install --python .venv/bin/python pytest pytest-qt     # só para desenvolvimento/testes
 ```
 
 Para rodar os testes: `.venv/bin/pytest -q`.

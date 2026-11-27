@@ -11,7 +11,7 @@ build-backend = "setuptools.build_meta"
 include = ["zapzap_claude*"]
 
 [tool.setuptools.package-data]
-zapzap_claude = ["prompt_triagem.md"]
+zapzap_claude = ["prompt_triagem.md", "wa/bridge.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -35,6 +35,7 @@
   ROWS.push({ key: "joao", title: "João", time: "08:00", preview: "Obrigado!", unread: 0 });
   ROWS.push({ key: "f8", title: "Contato 8", time: "06:08", preview: "msg 8", unread: 0 });
   ROWS.push({ key: "pedro", title: "Pedro", time: "07:45", preview: "0:12", unread: 1, icon: "audio-status" });
+  ROWS.push({ key: "lia", title: "Lia", time: "05:00", preview: "Até logo", unread: 0 });
   if (DUP) {
     ROWS.push({ key: "carlos1", title: "Carlos", time: "07:00", preview: "Preciso de consulta", unread: 1 });
     ROWS.push({ key: "carlos2", title: "Carlos", time: "06:30", preview: "Bom dia, doutor", unread: 4 });
@@ -49,6 +50,9 @@
     ]},
     familia: { title: "Família", msgs: [
       { id: "false_120363000000000000@g.us_B1_5511911112222@c.us", pre: "[09:00, 26/11/2026] Ana: ", text: "Quem leva o bolo?" }
+    ]},
+    lia: { title: "Lia", msgs: [
+      { id: "false_210987654321098@lid_D1", pre: "[05:00, 27/11/2026] Lia: ", text: "Até logo" }
     ]},
     carlos1: { title: "Carlos", msgs: [
       { id: "false_5511955554444@c.us_C1", pre: "[07:00, 27/11/2026] Carlos: ", text: "Preciso de consulta" }
@@ -96,17 +100,41 @@
 
   // ---- compose / envio (emula o WhatsApp: Enter envia, Shift+Enter quebra linha) ----
   window.__sent = [];
+  window.__sendClicks = 0;
+  window.__ignoreSendClick = false;  // o clique em Enviar nao faz nada
+  window.__noBubble = false;         // envia (limpa a caixa) mas a bolha nao aparece
+  window.__bubbleText = null;        // texto diferente na bolha
   window.__noSendButton = false;
   window.__menuOpened = 0;
   function box() { return document.querySelector('footer div[contenteditable="true"]'); }
   window.__composeText = function () { return box().innerText.replace(/\r\n/g, "\n").replace(/\s+$/, ""); };
   window.__setCompose = function (t) { box().textContent = t; syncSend(); };
+  var bubbleSeq = 0;
   function doSend() {
     var t = window.__composeText();
     if (!t) return;
     window.__sent.push(t);
     box().innerHTML = "";
     syncSend();
+    if (window.__noBubble) return;
+    // a bolha da mensagem enviada aparece um pouco depois, como no WhatsApp real
+    var shown = window.__bubbleText !== null ? window.__bubbleText : t;
+    setTimeout(function () {
+      var app = document.querySelector("#msgs [role=application]") || document.getElementById("msgs");
+      var row = document.createElement("div");
+      row.setAttribute("role", "row");
+      var html = shown.split("\n").map(function (l) {
+        return l.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+      }).join("<br>");
+      row.innerHTML = '<div data-id="true_5511977776666@c.us_S' + (++bubbleSeq) + '">' +
+        '<div class="copyable-text" data-pre-plain-text="[10:40, 27/11/2026] Eu: ">' +
+        '<span class="selectable-text"><span>' + html + '</span></span></div></div>';
+      app.appendChild(row);
+    }, 200);
+  }
+  function onSendClick() {
+    window.__sendClicks++;
+    if (!window.__ignoreSendClick) doSend();
   }
   // o botao Enviar so existe com texto na caixa (como no WhatsApp real)
   function syncSend() {
@@ -114,7 +142,7 @@
     if (window.__composeText() && !window.__noSendButton) {
       if (!slot.firstChild) {
         slot.innerHTML = '<button aria-label="Enviar"><span data-icon="send"></span></button>';
-        slot.firstChild.addEventListener("click", doSend);
+        slot.firstChild.addEventListener("click", onSendClick);
       }
     } else slot.innerHTML = "";
   }

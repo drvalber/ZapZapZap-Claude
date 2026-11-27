@@ -1,5 +1,5 @@
-/* ZapZap-Claude bridge: LEITURA do WhatsApp Web (nao envia nada, nao abre conversas
- * exceto em openChat). Injetado em cada pagina de conta como QWebEngineScript.
+/* ZapZap-Claude bridge: leitura do WhatsApp Web. So abre conversas em openChat e so envia
+ * em sendText (na conversa ja aberta, chamado apos o clique do usuario em "Enviar"). Injetado em cada pagina de conta como QWebEngineScript.
  * Funcoes ficam em window.__zzc e retornam valores JSON-serializaveis (ou Promise). */
 (function () {
   "use strict";
@@ -39,13 +39,21 @@
     ["image", "imagem"], ["video", "video"], ["document", "documento"]
   ];
   var TIME_RE = /^(\d{1,2}:\d{2}(\s?[AP]M)?|ontem|yesterday|hoje|today|(seg|ter|qua|qui|sex|s[áa]b|dom|mon|tue|wed|thu|fri|sat|sun)[a-z\-áéç]*|\d{1,2}\/\d{1,2}\/\d{2,4})$/i;
-  var PHONE_RE = /^(?:true|false)_(\d+)@c\.us_/;
+  var PHONE_RE = /^(?:true|false)_(\d+)@c\.us_/;   // so @c.us traz o numero de telefone
+  var LID_RE = /^(?:true|false)_\d+@lid_/;           // id opaco (@lid): o WhatsApp esconde o numero
   var SCROLL_SETTLE_MS = 150;
   var OPEN_TIMEOUT_MS = 4000;
   var SEND_BUTTON_TIMEOUT_MS = 2000;
   var MENU_TIMEOUT_MS = 1500;
   var NONEMPTY_ERR = "caixa de texto já tem conteúdo";
   var EMPTY_CHAT_GRACE_MS = 1500;   // espera mensagens aparecerem antes de assumir conversa vazia
+  var SEND_CONFIRM_MS = 3000;       // espera a bolha da mensagem enviada aparecer
+  var UNCONFIRMED_ERR = "envio não confirmado";
+  // Trava da lista lateral: percursos (rolagem) nunca se sobrepoem. Uma chamada que chega com
+  // outra em andamento ESPERA a anterior terminar (fila, por ordem de chegada) por ate
+  // LIST_LOCK_WAIT_MS; passado isso, falha com LIST_BUSY_ERR sem tocar na lista.
+  var LIST_LOCK_WAIT_MS = 30000;
+  var LIST_BUSY_ERR = "lista de conversas ocupada por outra operação; tente de novo";
   // ===================================================================
 
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -111,6 +119,21 @@
   // Normaliza \r\n e ignora espacos/quebras finais (unica tolerancia ao comparar texto).
   function normText(t) { return String(t).replace(/\r\n?/g, "\n").replace(/\s+$/, ""); }
   function composeText(box) { return normText(box.innerText || box.textContent || ""); }
+  // Texto de uma bolha: textos, <br> como quebra e emojis-imagem pelo alt.
+  function richText(el) {
+    var out = "";
+    (function rec(n) {
+      if (n.nodeType === 3) { out += n.data; return; }
+      if (n.nodeType !== 1) return;
+      if (n.tagName === "BR") { out += "\n"; return; }
+      if (n.tagName === "IMG") { out += n.getAttribute("alt") || ""; return; }
+      for (var c = n.firstChild; c; c = c.nextSibling) rec(c);
+    })(el);
+    return out;
+  }
+  // Comparacao do texto enviado com a bolha: ignora TODO espaco em branco (quebras de linha
+  // sao renderizadas de formas diferentes); o restante precisa ser identico.
+  function squash(t) { return String(t).replace(/\s+/g, ""); }
   async function waitFor(fn, ms) {
     var end = Date.now() + ms;
     while (Date.now() < end) {
@@ -119,6 +142,25 @@
       await sleep(50);
     }
     return fn() || null;
+  }
+
+  // Executa fn() com a trava da lista (ver LIST_LOCK_WAIT_MS). Nao reentrante: dentro de fn use
+  // so as funcoes internas (scanAll/walk), nunca as da api que tambem pegam a trava.
+  var listLock = Promise.resolve();
+  function withListLock(fn) {
+    var prev = listLock, release;
+    var mine = new Promise(function (r) { release = r; });
+    listLock = prev.then(function () { return mine; });
+    var acquired = Promise.race([
+      prev.then(function () { return true; }),
+      sleep(LIST_LOCK_WAIT_MS).then(function () { return false; })
+    ]);
+    return acquired.then(function (ok) {
+      if (!ok) { release(); throw new Error(LIST_BUSY_ERR); }
+      return Promise.resolve().then(fn).then(
+        function (v) { release(); return v; },
+        function (e) { release(); throw e; });
+    });
   }
 
   var staleIds = [];   // data-ids da conversa anterior que ainda podem estar no DOM
@@ -140,9 +182,16 @@
   // Percorre a lista lateral de cima a baixo (rolando; a lista e virtualizada), chamando
   // visit() a cada passo; se visit retornar true, para onde esta. Restaura o scrollTop
   // original ao terminar sem interrupcao.
+  var activeWalks = 0;
   async function walk(visit) {
     var pane = $(SEL.paneSide);
     if (!pane) return;
+    // invariante: a trava garante um percurso por vez; se falhar, recusa em vez de embaralhar
+    if (activeWalks) throw new Error("percurso da lista sobreposto");
+    activeWalks++;
+    try { await walkInner(pane, visit); } finally { activeWalks--; }
+  }
+  async function walkInner(pane, visit) {
     var original = pane.scrollTop;
     pane.scrollTop = 0;
     await sleep(SCROLL_SETTLE_MS);
@@ -160,6 +209,10 @@
     await sleep(SCROLL_SETTLE_MS);
   }
 
+  async function countTitle(title) {
+    return (await scanAll()).filter(function (r) { return r.item.title === title; }).length;
+  }
+
   // Linhas distintas de toda a lista, deduplicadas entre passos de rolagem pela
   // identidade titulo|hora|previa (distingue contatos homonimos).
   async function scanAll() {
@@ -175,6 +228,71 @@
     return out;
   }
 
+  async function openChatLocked(title) {
+    var count = await countTitle(title);
+    if (count === 0) return { ok: false, reason: "not_found" };
+    if (count !== 1) return { ok: false, reason: "ambiguous" };
+    var prevTitle = headerTitle();
+    var prevIds = messageIds();
+    var clicked = false;
+    await walk(function () {
+      var row = rows().filter(function (r) { return rowTitle(r) === title; })[0];
+      if (!row) return false;
+      var target = $(SEL.rowCell, row) || row;
+      ["mousedown", "mouseup", "click"].forEach(function (type) {
+        target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+      });
+      clicked = true;
+      return true;
+    });
+    if (!clicked) return { ok: false, reason: "not_opened" };
+    var sameChat = prevTitle === title;
+    var started = Date.now();
+    var deadline = started + OPEN_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      if (headerTitle() === title) {
+        // o cabecalho pode trocar antes das mensagens: espera as antigas sairem do DOM
+        var now = messageIds();
+        var stillOld = !sameChat && prevIds.some(function (id) { return now.indexOf(id) !== -1; });
+        var waitingFirst = !sameChat && now.length === 0 && Date.now() - started < EMPTY_CHAT_GRACE_MS;
+        if (!stillOld && !waitingFirst) { staleIds = []; return { ok: true }; }
+      }
+      await sleep(50);
+    }
+    // nao confirmou: leituras futuras ignoram as mensagens da conversa anterior
+    if (!sameChat) staleIds = prevIds;
+    return { ok: false, reason: "not_opened" };
+  }
+
+  async function markUnreadLocked(title) {
+    if ((await countTitle(title)) !== 1) return false;
+    var found = false;
+    await walk(function () {
+      var row = rows().filter(function (r) { return rowTitle(r) === title; })[0];
+      if (!row) return false;
+      var target = $(SEL.rowCell, row) || row;
+      target.dispatchEvent(new MouseEvent("contextmenu", {
+        bubbles: true, cancelable: true, view: window, button: 2, buttons: 2
+      }));
+      found = true;
+      return true;
+    });
+    if (!found) return false;
+    var item = await waitFor(function () {
+      var items = $$(SEL.rowMenuItem).filter(function (e) { return MARK_UNREAD_RE.test(txt(e)); });
+      // o mais interno que casa (li > div[role=button])
+      return items.filter(function (e) {
+        return !items.some(function (o) { return o !== e && e.contains(o); });
+      })[0] || null;
+    }, MENU_TIMEOUT_MS);
+    if (!item) {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      return false;
+    }
+    fire(item, ["mousedown", "mouseup", "click"]);
+    return true;
+  }
+
   var api = {
     state: function () {
       if ($(SEL.paneSide)) return "ready";
@@ -184,50 +302,24 @@
 
     // Rola a lista lateral ate o fim coletando as nao lidas. Nunca clica em linhas.
     // Linhas distintas com o mesmo titulo (homonimos) sao mantidas separadas.
-    listUnread: async function () {
-      var out = [];
-      (await scanAll()).forEach(function (r) { if (r.isUnread && r.item.title) out.push(r.item); });
-      return out;
+    listUnread: function () {
+      return withListLock(async function () {
+        var out = [];
+        (await scanAll()).forEach(function (r) { if (r.isUnread && r.item.title) out.push(r.item); });
+        return out;
+      });
     },
 
     // Quantas linhas distintas (em toda a lista rolavel) tem exatamente esse titulo.
-    titleCount: async function (title) {
-      return (await scanAll()).filter(function (r) { return r.item.title === title; }).length;
+    titleCount: function (title) {
+      return withListLock(function () { return countTitle(title); });
     },
 
-    // Abre a conversa. Recusa (false) se o titulo for ausente ou ambiguo (!= 1 linha).
-    openChat: async function (title) {
-      if ((await api.titleCount(title)) !== 1) return false;
-      var prevTitle = headerTitle();
-      var prevIds = messageIds();
-      var clicked = false;
-      await walk(function () {
-        var row = rows().filter(function (r) { return rowTitle(r) === title; })[0];
-        if (!row) return false;
-        var target = $(SEL.rowCell, row) || row;
-        ["mousedown", "mouseup", "click"].forEach(function (type) {
-          target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
-        });
-        clicked = true;
-        return true;
-      });
-      if (!clicked) return false;
-      var sameChat = prevTitle === title;
-      var started = Date.now();
-      var deadline = started + OPEN_TIMEOUT_MS;
-      while (Date.now() < deadline) {
-        if (headerTitle() === title) {
-          // o cabecalho pode trocar antes das mensagens: espera as antigas sairem do DOM
-          var now = messageIds();
-          var stillOld = !sameChat && prevIds.some(function (id) { return now.indexOf(id) !== -1; });
-          var waitingFirst = !sameChat && now.length === 0 && Date.now() - started < EMPTY_CHAT_GRACE_MS;
-          if (!stillOld && !waitingFirst) { staleIds = []; return true; }
-        }
-        await sleep(50);
-      }
-      // nao confirmou: leituras futuras ignoram as mensagens da conversa anterior
-      if (!sameChat) staleIds = prevIds;
-      return false;
+    // Abre a conversa. Devolve {ok:true} ou {ok:false, reason}: "not_found" (0 linhas) e
+    // "ambiguous" (2+ linhas) recusam ANTES de clicar; "not_opened" = clicou (ou tentou) mas
+    // nao confirmou a troca de conversa (pode ter marcado como lida).
+    openChat: function (title) {
+      return withListLock(function () { return openChatLocked(title); });
     },
 
     // Digita na caixa da conversa ABERTA e clica Enviar. Uma unica mensagem: quebras de
@@ -254,51 +346,45 @@
       if (!btn) return { ok: false, error: "botão Enviar não encontrado" };
       // reconfere logo antes de clicar (o usuario pode ter mexido na caixa)
       if (composeText(box) !== text) return { ok: false, error: "texto da caixa mudou; não enviado" };
-      btn.click();
-      return { ok: true };
+      var before = messageIds();
+      btn.click();   // um unico clique; nunca repete
+      // confirma: caixa vazia E uma mensagem NOVA, minha, com o mesmo texto, no fim da conversa
+      var want = squash(text);
+      var confirmed = await waitFor(function () {
+        if (composeText(box)) return false;
+        var els = messageEls();
+        var last = els[els.length - 1];
+        if (!last) return false;
+        var id = last.getAttribute("data-id") || "";
+        if (id.indexOf("true_") !== 0 || before.indexOf(id) !== -1) return false;
+        var t = $(SEL.messageText, last);
+        return !!t && squash(richText(t)) === want;
+      }, SEND_CONFIRM_MS);
+      return confirmed ? { ok: true } : { ok: false, error: UNCONFIRMED_ERR };
     },
 
     // Marca a conversa como nao lida pelo menu de contexto da linha, sem abri-la.
     // Recusa (false) se o titulo for ausente ou ambiguo.
-    markUnread: async function (title) {
-      if ((await api.titleCount(title)) !== 1) return false;
-      var found = false;
-      await walk(function () {
-        var row = rows().filter(function (r) { return rowTitle(r) === title; })[0];
-        if (!row) return false;
-        var target = $(SEL.rowCell, row) || row;
-        target.dispatchEvent(new MouseEvent("contextmenu", {
-          bubbles: true, cancelable: true, view: window, button: 2, buttons: 2
-        }));
-        found = true;
-        return true;
-      });
-      if (!found) return false;
-      var item = await waitFor(function () {
-        var items = $$(SEL.rowMenuItem).filter(function (e) { return MARK_UNREAD_RE.test(txt(e)); });
-        // o mais interno que casa (li > div[role=button])
-        return items.filter(function (e) {
-          return !items.some(function (o) { return o !== e && e.contains(o); });
-        })[0] || null;
-      }, MENU_TIMEOUT_MS);
-      if (!item) {
-        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-        return false;
-      }
-      fire(item, ["mousedown", "mouseup", "click"]);
-      return true;
+    markUnread: function (title) {
+      return withListLock(function () { return markUnreadLocked(title); });
     },
 
+    // {title, phone}; phone so vem de ids @c.us. Se aparecer um id @lid (o WhatsApp esconde o
+    // numero desse contato), acrescenta lid:true; phone continua null nesse caso.
     currentChat: function () {
       var title = headerTitle();
       if (!title) return { title: "", phone: null };
-      var phone = null;
+      var phone = null, lid = false;
       var msgs = messageEls();
       for (var i = 0; i < msgs.length && !phone; i++) {
-        var m = (msgs[i].getAttribute("data-id") || "").match(PHONE_RE);
+        var id = msgs[i].getAttribute("data-id") || "";
+        var m = id.match(PHONE_RE);
         if (m) phone = m[1];
+        else if (LID_RE.test(id)) lid = true;
       }
-      return { title: title, phone: phone };
+      var out = { title: title, phone: phone };
+      if (lid && !phone) out.lid = true;
+      return out;
     },
 
     lastMessages: function (n) {

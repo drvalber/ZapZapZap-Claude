@@ -47,20 +47,20 @@ def test_title_count_scans_whole_list_and_restores_scroll(bridge_dup):
 
 
 def test_open_chat_refuses_ambiguous_title(bridge_dup):
-    assert bridge_dup.wait("openChat", "Carlos") is False
+    assert bridge_dup.wait("openChat", "Carlos") == {"ok": False, "reason": "ambiguous"}
     assert bridge_dup.wait_js("clicks.length") == 0
 
 
 def test_open_chat_scrolls_to_offscreen_row(bridge):
-    assert bridge.wait("openChat", "Pedro")
+    assert bridge.wait("openChat", "Pedro")["ok"] is True
     assert bridge.wait_js("clicks") == ["pedro"]
 
 
 def test_async_rerender_never_returns_stale_phone(bridge_async):
-    assert bridge_async.wait("openChat", "Maria")
+    assert bridge_async.wait("openChat", "Maria")["ok"] is True
     assert bridge_async.wait("currentChat")["phone"] == "5511977776666"
     # cabecalho troca na hora; mensagens de Maria ficam ~300ms no DOM
-    assert bridge_async.wait("openChat", "Família")
+    assert bridge_async.wait("openChat", "Família")["ok"] is True
     assert bridge_async.wait("currentChat") == {"title": "Família", "phone": None}
     texts = [m["text"] for m in bridge_async.wait("lastMessages", 10)]
     assert "Vocês atendem Unimed?" not in texts
@@ -77,17 +77,17 @@ def test_title_count(bridge):
     assert bridge.wait("titleCount", "Ninguem") == 0
 
 
-def test_open_unknown_chat_returns_false(bridge):
-    assert bridge.wait("openChat", "Ninguem") is False
+def test_open_unknown_chat_returns_not_found(bridge):
+    assert bridge.wait("openChat", "Ninguem") == {"ok": False, "reason": "not_found"}
 
 
 def test_current_chat_phone_from_data_id(bridge):
-    assert bridge.wait("openChat", "Maria")
+    assert bridge.wait("openChat", "Maria")["ok"] is True
     assert bridge.wait("currentChat") == {"title": "Maria", "phone": "5511977776666"}
 
 
 def test_current_chat_group_has_no_phone(bridge):
-    assert bridge.wait("openChat", "Família")
+    assert bridge.wait("openChat", "Família")["ok"] is True
     assert bridge.wait("currentChat") == {"title": "Família", "phone": None}
 
 
@@ -123,7 +123,7 @@ def test_wait_timeout_raises_bridge_error(bridge):
 # ---- Task 6: envio e remarcar como nao lida ----
 
 def test_multiline_is_one_message(bridge):
-    assert bridge.wait("openChat", "Maria") is True
+    assert bridge.wait("openChat", "Maria")["ok"] is True
     assert bridge.wait("sendText", "Olá!\nLinha 2\r\n\nLinha 4")["ok"] is True
     assert bridge.wait_js("window.__sent") == ["Olá!\nLinha 2\n\nLinha 4"]
     assert bridge.wait_js("window.__composeText()") == ""
@@ -133,6 +133,50 @@ def test_single_line_send(bridge):
     bridge.wait("openChat", "Maria")
     assert bridge.wait("sendText", "Atendemos sim.") == {"ok": True}
     assert bridge.wait_js("window.__sent") == ["Atendemos sim."]
+    last = bridge.wait("lastMessages", 1)[-1]
+    assert last["fromMe"] is True and last["text"] == "Atendemos sim."
+
+
+def test_send_unconfirmed_when_click_ignored(bridge):
+    bridge.wait("openChat", "Maria")
+    bridge.wait_js("window.__ignoreSendClick = true; 1")
+    clicks0 = bridge.wait_js("window.__sendClicks")
+    res = bridge.wait("sendText", "Atendemos sim.")
+    assert res == {"ok": False, "error": "envio não confirmado"}
+    assert bridge.wait_js("window.__sendClicks") == clicks0 + 1  # nunca clica duas vezes
+    assert bridge.wait_js("window.__sent") == []
+
+
+def test_send_unconfirmed_when_bubble_missing(bridge):
+    bridge.wait("openChat", "Maria")
+    bridge.wait_js("window.__noBubble = true; 1")
+    res = bridge.wait("sendText", "Atendemos sim.")
+    assert res == {"ok": False, "error": "envio não confirmado"}
+    assert bridge.wait_js("window.__sendClicks") == 1
+
+
+def test_send_unconfirmed_when_bubble_text_differs(bridge):
+    bridge.wait("openChat", "Maria")
+    bridge.wait_js("window.__bubbleText = 'outra coisa'; 1")
+    assert bridge.wait("sendText", "Atendemos sim.") == {"ok": False, "error": "envio não confirmado"}
+
+
+def test_concurrent_list_walks_are_serialised(bridge, qtbot):
+    # sem a trava, o segundo percurso da lista falharia (bridge.js recusa percursos sobrepostos)
+    got, errs = {}, []
+    bridge.wait_js("document.getElementById('pane-side').scrollTop = 120; 1")
+    for key, fn, args in (("list", "listUnread", ()), ("count", "titleCount", ("Pedro",)),
+                          ("mark", "markUnread", ("João",)), ("open", "openChat", ("Pedro",))):
+        bridge.call(fn, *args, callback=lambda v, k=key: got.__setitem__(k, v), errback=errs.append)
+    qtbot.waitUntil(lambda: len(got) + len(errs) == 4, timeout=20000)
+    assert errs == []
+    assert "Pedro" in {i["title"] for i in got["list"]}
+    assert got["count"] == 1 and got["mark"] is True and got["open"] == {"ok": True}
+
+
+def test_current_chat_flags_lid(bridge):
+    assert bridge.wait("openChat", "Lia")["ok"] is True
+    assert bridge.wait("currentChat") == {"title": "Lia", "phone": None, "lid": True}
 
 
 def test_does_not_overwrite_user_text(bridge):

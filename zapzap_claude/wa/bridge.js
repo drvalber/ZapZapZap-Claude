@@ -26,7 +26,17 @@
     lastMsg: '[data-testid="last-msg-status"]',
     youLabel: '[data-testid="you-label"]',
     main: "#main",
-    headerTitle: "#main header span[title]",
+    headerTitle: "#main header span[title]",       // formato antigo
+    // WhatsApp 2026: o nome fica aqui (emojis como <img alt>); o span[title] do cabecalho
+    // passou a ser a lista de participantes.
+    headerName: '#main header [data-testid="conversation-info-header-chat-title-name"], #main header [data-testid="conversation-info-header-chat-title"]',
+    // alvo do clique para abrir a conversa (2026: exige pointer events com coordenadas)
+    rowClickTarget: '[data-testid="cell-frame-container"], [data-testid="cell-frame-title"], [role="gridcell"]',
+    rowTitle: '[data-testid="cell-frame-title"] span[title]',
+    msgContainer: '[data-testid="msg-container"]',
+    msgTextNew: '[data-testid="selectable-text"]',
+    quoted: '[data-testid="quoted-message"]',
+    msgMeta: '[data-testid="msg-meta"]',
     message: "#main [data-id]",                    // data-id: <true|false>_<numero>@c.us_<hash>
     messageText: "span.selectable-text",
     messagePrePlain: "[data-pre-plain-text]",      // "[10:32, 27/11/2026] Maria: "
@@ -34,9 +44,15 @@
     composeBox: 'footer div[contenteditable="true"], footer div[role="textbox"]',
     sendButton: 'footer button[aria-label="Enviar"], footer button[aria-label="Send"], footer [data-icon="send"], footer [data-icon="wds-ic-send-filled"]',
     // --- menu de contexto da linha (clique direito) ---
-    rowMenuItem: '[role="application"] li, [role="application"] div[role="button"], [role="application"] [role="menuitem"]'
+    rowMenuItem: '[role="application"] li, [role="application"] div[role="button"], [role="application"] [role="menuitem"], [role="menu"] [role="menuitem"]',
+    menu: '[role="menu"], [role="application"]'
   };
   var MARK_UNREAD_RE = /marcar como n[ãa]o lida|mark as unread/i;
+  // se o menu oferece "Marcar como lida", a conversa JA esta nao lida
+  var MARK_READ_RE = /^\s*(marcar como lida|mark as read)\s*$/i;
+  // icones/rotulos de status que so aparecem nas mensagens ENVIADAS por mim (2026)
+  var OUT_STATUS_ICON_RE = /ic-(read|delivered|sent|pending|clock|check)|dblcheck|msg-check|msg-time/i;
+  var OUT_STATUS_LABEL_RE = /^\s*(lida|enviada|entregue|pendente|read|sent|delivered|pending)\s*$/i;
   // data-icon (substring) -> tipo de midia (mesmos valores de models.ChatRef.media)
   var MEDIA_ICONS = [
     ["ptt", "audio"], ["audio", "audio"], ["mic", "audio"],
@@ -55,6 +71,7 @@
   var EMPTY_CHAT_GRACE_MS = 1500;   // espera mensagens aparecerem antes de assumir conversa vazia
   var SEND_CONFIRM_MS = 3000;       // espera a bolha da mensagem enviada aparecer
   var UNCONFIRMED_ERR = "envio não confirmado";
+  var EDITOR_SETTLE_MS = 300;
   // Trava da lista lateral: percursos (rolagem) nunca se sobrepoem. Uma chamada que chega com
   // outra em andamento ESPERA a anterior terminar (fila, por ordem de chegada) por ate
   // LIST_LOCK_WAIT_MS; passado isso, falha com LIST_BUSY_ERR sem tocar na lista.
@@ -101,7 +118,7 @@
   }
 
   function rowTitle(row) {
-    var t = $(SEL.title, row);
+    var t = $(SEL.rowTitle, row) || $(SEL.title, row);
     return t ? (t.getAttribute("title") || txt(t)) : "";
   }
 
@@ -142,6 +159,21 @@
   // Normaliza \r\n e ignora espacos/quebras finais (unica tolerancia ao comparar texto).
   function normText(t) { return String(t).replace(/\r\n?/g, "\n").replace(/\s+$/, ""); }
   function composeText(box) { return normText(box.innerText || box.textContent || ""); }
+  // O editor do WhatsApp 2026 (Lexical) le uma quebra de linha como "\n\n" (paragrafo);
+  // para comparar, linhas em branco seguidas contam como uma quebra so.
+  function sameCompose(a, b) { return normText(a).replace(/\n+/g, "\n") === normText(b).replace(/\n+/g, "\n"); }
+  // Insere no editor: primeiro como o WhatsApp atual espera (beforeinput, tratado pelo
+  // Lexical); se o editor ignorar, usa execCommand (editores contenteditable simples).
+  // O Lexical chama preventDefault no beforeinput que trata (e atualiza o DOM depois, de forma
+  // assincrona) -- por isso o criterio e' defaultPrevented, nunca "o texto mudou?", que
+  // inseria o texto duas vezes.
+  function editorInput(box, inputType, data) {
+    var ev = new InputEvent("beforeinput", { inputType: inputType, data: data, bubbles: true, cancelable: true });
+    box.dispatchEvent(ev);
+    if (ev.defaultPrevented) return;
+    if (inputType === "insertText") document.execCommand("insertText", false, data);
+    else document.execCommand("insertLineBreak");
+  }
   // Texto de uma bolha: textos, <br> como quebra e emojis-imagem pelo alt.
   function richText(el) {
     var out = "";
@@ -188,15 +220,85 @@
 
   var staleIds = [];   // data-ids da conversa anterior que ainda podem estar no DOM
 
-  function headerTitle() {
+  var lastOpened = "";  // titulo (da lista) da ultima conversa aberta por openChat
+
+  // Compara titulos tolerando a forma como o cabecalho desenha emojis (img alt) e espacos.
+  // (na conversa consigo mesmo o cabecalho acrescenta "(voce)" ao nome)
+  function titleKey(s) {
+    return String(s || "").replace(/\s*\((voc[eê]|you)\)\s*$/i, "")
+      .normalize("NFKC").replace(/[\s️‍]+/g, "");
+  }
+  function sameTitle(a, b) { return !!a && !!b && (a === b || titleKey(a) === titleKey(b)); }
+
+  function rawHeaderTitle() {
+    var n = $(SEL.headerName);
+    if (n) return richText(n).replace(/\s+/g, " ").trim();
     var h = $(SEL.headerTitle);
     return h ? (h.getAttribute("title") || txt(h)) : "";
   }
-  function messageEls() {
-    return $$(SEL.message).filter(function (e) {
-      var id = e.getAttribute("data-id") || "";
-      return /^(true|false)_/.test(id) && !e.querySelector(SEL.message) && staleIds.indexOf(id) === -1;
+  // Devolve o titulo canonico (o da lista) quando o cabecalho corresponde a ultima conversa
+  // aberta; assim o Python pode comparar titulos exatamente.
+  function headerTitle() {
+    var h = rawHeaderTitle();
+    return sameTitle(h, lastOpened) ? lastOpened : h;
+  }
+  function isMessageEl(e) {
+    var id = e.getAttribute("data-id") || "";
+    if (e.querySelector(SEL.message) || staleIds.indexOf(id) !== -1) return false;
+    return /^(true|false)_/.test(id) || !!$(SEL.msgContainer, e);
+  }
+  function messageEls() { return $$(SEL.message).filter(isMessageEl); }
+  function isFromMe(el) {
+    var id = el.getAttribute("data-id") || "";
+    if (/^true_/.test(id)) return true;
+    if (/^false_/.test(id)) return false;
+    var meta = $(SEL.msgMeta, el);
+    if (!meta) return false;
+    if (iconNames(meta).some(function (n) { return OUT_STATUS_ICON_RE.test(n); })) return true;
+    return $$("[aria-label]", meta).some(function (a) { return OUT_STATUS_LABEL_RE.test(a.getAttribute("aria-label") || ""); });
+  }
+  // Texto proprio da mensagem (ignora a mensagem citada numa resposta).
+  function messageTextEl(el) {
+    var c = $$(SEL.msgTextNew + ", " + SEL.messageText, el).filter(function (e) { return !e.closest(SEL.quoted); });
+    c = c.filter(function (e) { return !c.some(function (o) { return o !== e && o.contains(e); }); });
+    return c.length ? c[c.length - 1] : null;
+  }
+  function messageTime(el) {
+    var pre = $(SEL.messagePrePlain, el);
+    var m = pre && (pre.getAttribute("data-pre-plain-text") || "").match(/\[(\d{1,2}:\d{2})/);
+    if (m) return m[1];
+    var meta = $(SEL.msgMeta, el);
+    var t = meta && txt(meta).match(/\d{1,2}:\d{2}/);
+    return t ? t[0] : "";
+  }
+  // Clique "de verdade" para o WhatsApp atual: pointer + mouse events com coordenadas.
+  function realClick(el, button) {
+    var r = el.getBoundingClientRect();
+    var b = button || 0;
+    var o = { bubbles: true, cancelable: true, view: window, button: b, buttons: b === 2 ? 2 : 1,
+      clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+    var p = Object.assign({ pointerId: 1, isPrimary: true, pointerType: "mouse" }, o);
+    el.dispatchEvent(new PointerEvent("pointerdown", p));
+    el.dispatchEvent(new MouseEvent("mousedown", o));
+    el.dispatchEvent(new PointerEvent("pointerup", p));
+    el.dispatchEvent(new MouseEvent("mouseup", o));
+    el.dispatchEvent(new MouseEvent(b === 2 ? "contextmenu" : "click", o));
+  }
+  function closeMenu() {
+    var m = $(SEL.menu);
+    [m, document.activeElement, document].forEach(function (t) {
+      if (t) t.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true, cancelable: true }));
     });
+  }
+  // Alvo do clique por PRIORIDADE (querySelector com lista devolve a ordem do DOM, e a
+  // primeira gridcell costuma ser a foto, que abre o visualizador em vez da conversa).
+  function clickTarget(row) {
+    var order = ['[data-testid="cell-frame-container"]', '[data-testid="cell-frame-title"]', SEL.rowCell];
+    for (var i = 0; i < order.length; i++) { var el = $(order[i], row); if (el) return el; }
+    return row;
+  }
+  function rowByTitle(title) {
+    return rows().filter(function (r) { return rowTitle(r) === title; })[0];
   }
   function messageIds() {
     return $$(SEL.message).map(function (e) { return e.getAttribute("data-id"); });
@@ -255,25 +357,23 @@
     var count = await countTitle(title);
     if (count === 0) return { ok: false, reason: "not_found" };
     if (count !== 1) return { ok: false, reason: "ambiguous" };
-    var prevTitle = headerTitle();
+    var prevTitle = rawHeaderTitle();
     var prevIds = messageIds();
     var clicked = false;
     await walk(function () {
-      var row = rows().filter(function (r) { return rowTitle(r) === title; })[0];
+      var row = rowByTitle(title);
       if (!row) return false;
-      var target = $(SEL.rowCell, row) || row;
-      ["mousedown", "mouseup", "click"].forEach(function (type) {
-        target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
-      });
+      realClick(clickTarget(row), 0);
       clicked = true;
       return true;
     });
     if (!clicked) return { ok: false, reason: "not_opened" };
-    var sameChat = prevTitle === title;
+    var sameChat = sameTitle(prevTitle, title);
+    lastOpened = title;
     var started = Date.now();
     var deadline = started + OPEN_TIMEOUT_MS;
     while (Date.now() < deadline) {
-      if (headerTitle() === title) {
+      if (sameTitle(rawHeaderTitle(), title)) {
         // o cabecalho pode trocar antes das mensagens: espera as antigas sairem do DOM
         var now = messageIds();
         var stillOld = !sameChat && prevIds.some(function (id) { return now.indexOf(id) !== -1; });
@@ -291,28 +391,32 @@
     if ((await countTitle(title)) !== 1) return false;
     var found = false;
     await walk(function () {
-      var row = rows().filter(function (r) { return rowTitle(r) === title; })[0];
+      var row = rowByTitle(title);
       if (!row) return false;
-      var target = $(SEL.rowCell, row) || row;
-      target.dispatchEvent(new MouseEvent("contextmenu", {
+      var target = clickTarget(row);
+      if (target.getBoundingClientRect().width) realClick(target, 2);
+      else target.dispatchEvent(new MouseEvent("contextmenu", {
         bubbles: true, cancelable: true, view: window, button: 2, buttons: 2
       }));
       found = true;
       return true;
     });
     if (!found) return false;
+    function label(e) { return (e.getAttribute("aria-label") || txt(e)).trim(); }
     var item = await waitFor(function () {
-      var items = $$(SEL.rowMenuItem).filter(function (e) { return MARK_UNREAD_RE.test(txt(e)); });
+      var items = $$(SEL.rowMenuItem).filter(function (e) {
+        return MARK_UNREAD_RE.test(label(e)) || MARK_READ_RE.test(label(e));
+      });
       // o mais interno que casa (li > div[role=button])
       return items.filter(function (e) {
         return !items.some(function (o) { return o !== e && e.contains(o); });
       })[0] || null;
     }, MENU_TIMEOUT_MS);
-    if (!item) {
-      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      return false;
-    }
-    fire(item, ["mousedown", "mouseup", "click"]);
+    if (!item) { closeMenu(); return false; }
+    // o menu oferece "Marcar como lida": ja esta nao lida; fecha o menu sem mexer
+    if (MARK_READ_RE.test(label(item)) && !MARK_UNREAD_RE.test(label(item))) { closeMenu(); return true; }
+    if (item.getBoundingClientRect().width) realClick(item, 0);
+    else fire(item, ["mousedown", "mouseup", "click"]);
     return true;
   }
 
@@ -356,10 +460,11 @@
       box.focus();
       var lines = text.split("\n");
       for (var i = 0; i < lines.length; i++) {
-        if (i > 0) document.execCommand("insertLineBreak");
-        if (lines[i]) document.execCommand("insertText", false, lines[i]);
+        if (i > 0) editorInput(box, "insertLineBreak", null);
+        if (lines[i]) editorInput(box, "insertText", lines[i]);
       }
-      if (composeText(box) !== text) {
+      await sleep(EDITOR_SETTLE_MS);   // o Lexical atualiza o DOM de forma assincrona
+      if (sameCompose(composeText(box), text) === false) {
         return { ok: false, error: "texto da caixa difere do pedido; não enviado" };
       }
       var btn = await waitFor(function () {
@@ -368,7 +473,7 @@
       }, SEND_BUTTON_TIMEOUT_MS);
       if (!btn) return { ok: false, error: "botão Enviar não encontrado" };
       // reconfere logo antes de clicar (o usuario pode ter mexido na caixa)
-      if (composeText(box) !== text) return { ok: false, error: "texto da caixa mudou; não enviado" };
+      if (!sameCompose(composeText(box), text)) return { ok: false, error: "texto da caixa mudou; não enviado" };
       var before = messageIds();
       btn.click();   // um unico clique; nunca repete
       // confirma: caixa vazia E uma mensagem NOVA, minha, com o mesmo texto, no fim da conversa
@@ -379,8 +484,8 @@
         var last = els[els.length - 1];
         if (!last) return false;
         var id = last.getAttribute("data-id") || "";
-        if (id.indexOf("true_") !== 0 || before.indexOf(id) !== -1) return false;
-        var t = $(SEL.messageText, last);
+        if (!isFromMe(last) || before.indexOf(id) !== -1) return false;
+        var t = messageTextEl(last);
         return !!t && squash(richText(t)) === want;
       }, SEND_CONFIRM_MS);
       return confirmed ? { ok: true } : { ok: false, error: UNCONFIRMED_ERR };
@@ -413,13 +518,11 @@
     lastMessages: function (n) {
       if (!(n > 0)) return [];
       return messageEls().slice(-n).map(function (el) {
-        var pre = $(SEL.messagePrePlain, el);
-        var tm = pre ? (pre.getAttribute("data-pre-plain-text").match(/\[(\d{1,2}:\d{2})/) || [])[1] : "";
-        var t = $(SEL.messageText, el);
+        var t = messageTextEl(el);
         return {
-          fromMe: el.getAttribute("data-id").indexOf("true_") === 0,
-          text: t ? txt(t) : "",
-          time: tm || "",
+          fromMe: isFromMe(el),
+          text: t ? richText(t).trim() : "",
+          time: messageTime(el),
           media: mediaOf(el)
         };
       });

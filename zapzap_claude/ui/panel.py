@@ -105,7 +105,7 @@ class Panel(QWidget):
         self.edit_btn.clicked.connect(self.edit_answers)
         self.send_btn.clicked.connect(self.send_current)
         self.skip_btn.clicked.connect(self.skip_current)
-        self.personal_btn.clicked.connect(self.mark_personal)
+        self.personal_btn.clicked.connect(self.toggle_personal)
         self.urgency_btn.clicked.connect(self.insert_urgency)
         self.queue.currentItemChanged.connect(self._on_tree_current)
         self.queue.itemClicked.connect(self._on_tree_clicked)
@@ -129,7 +129,9 @@ class Panel(QWidget):
         self.send_btn.setEnabled(idle and self._editable() and bool(self.editor.toPlainText().strip()))
         self.skip_btn.setEnabled(idle and has)
         self.move_btn.setEnabled(idle and has and not self.current.personal)
-        self.personal_btn.setEnabled(idle and has and not self.current.personal)
+        is_personal = has and self.current.personal
+        self.personal_btn.setText("Desmarcar como pessoal" if is_personal else "Marcar como pessoal")
+        self.personal_btn.setEnabled(idle and has)
         self.urgency_btn.setEnabled(idle and self._editable())
 
     def _say(self, *lines: str) -> None:
@@ -453,6 +455,26 @@ class Panel(QWidget):
         self._say("Marcado como pessoal; a conversa continua não lida.")
         if self.sequence:
             self._advance(nxt)
+
+    def toggle_personal(self) -> None:
+        if self.current is not None and self.current.personal:
+            self.unmark_personal()
+        else:
+            self.mark_personal()
+
+    def unmark_personal(self) -> None:
+        """Desfaz "Marcar como pessoal": tira o contato da lista e refaz a triagem da conversa."""
+        it = self.current
+        if self.busy or it is None or not it.personal:
+            return
+        for ref in [it.ref, *it.others]:
+            self.personal.remove(ref.title, None)
+        it.personal, it.summary = False, ""
+        self.prepared = None
+        if self.sequence:
+            self.sequence = False
+        self._set_busy(True)
+        self._retriage(it, "Desmarcado como pessoal.")
 
     def insert_urgency(self) -> None:
         if self._editable():

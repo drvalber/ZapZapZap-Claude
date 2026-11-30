@@ -55,7 +55,7 @@ Preencha cada seção, em texto simples:
    - **Enviar**: envia o texto exibido (pode editá-lo antes). Depois do envio a conversa fica lida e sai da fila.
    - **Pular**: não envia nada e o app remarca a conversa como não lida (o "não lida" é o seu lembrete de pendência).
    - **Mover para…**: muda o item entre Simples, Rascunho e Manual (a conversa continua aberta).
-   - **Marcar como pessoal**: o contato nunca mais vai para o Claude (veja abaixo).
+   - **Marcar como pessoal**: o contato nunca mais vai para o Claude (veja abaixo). Marcou por engano? Com o item pessoal selecionado, o mesmo botão vira **Desmarcar como pessoal**: o contato sai da lista e a conversa é triada de novo.
    - **Inserir locais de urgência**: acrescenta ao texto os locais cadastrados em `respostas.md`.
 
    Se você sair de um item aberto sem enviar (selecionando outro item, clicando **Triar** de novo ou fechando o app), o app faz o mesmo que **Pular**: remarca a conversa como não lida. Se a preparação falhar (contato não encontrado, conversa mudou etc.), a conversa continua (ou volta a ficar) não lida.

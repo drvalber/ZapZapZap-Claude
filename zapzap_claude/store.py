@@ -28,12 +28,16 @@ def _norm(s: str) -> str:
 
 
 class PersonalContacts:
+    """Contatos pessoais por título e/ou telefone. `pairs` guarda qual telefone foi gravado junto
+    com qual título, para que desmarcar o título tire também o telefone."""
+
     def __init__(self, base: Path):
         self._path = Path(base) / "contatos_pessoais.json"
 
     def _read(self) -> dict:
         d = _load(self._path, {})
-        return {"phones": list(d.get("phones", [])), "titles": list(d.get("titles", []))}
+        return {"phones": list(d.get("phones", [])), "titles": list(d.get("titles", [])),
+                "pairs": [p for p in d.get("pairs", []) if isinstance(p, dict)]}
 
     def is_personal(self, title: str, phone: str | None) -> bool:
         d = self._read()
@@ -47,12 +51,18 @@ class PersonalContacts:
             d["phones"].append(phone)
         if title and _norm(title) not in {_norm(t) for t in d["titles"]}:
             d["titles"].append(title)
+        if title and phone:
+            d["pairs"].append({"title": title, "phone": phone})
         _save(self._path, d)
 
     def remove(self, title: str, phone: str | None) -> None:
         d = self._read()
-        d["phones"] = [p for p in d["phones"] if p != phone]
+        drop = {phone} if phone else set()
+        drop |= {p.get("phone") for p in d["pairs"] if _norm(p.get("title") or "") == _norm(title)}
+        d["phones"] = [p for p in d["phones"] if p not in drop]
         d["titles"] = [t for t in d["titles"] if _norm(t) != _norm(title)]
+        d["pairs"] = [p for p in d["pairs"]
+                      if _norm(p.get("title") or "") != _norm(title) and p.get("phone") not in drop]
         _save(self._path, d)
 
 

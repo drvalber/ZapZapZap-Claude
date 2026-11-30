@@ -378,6 +378,24 @@ def test_mark_personal(qtbot, panel_with_fakes, fakes, tmp_path):
     assert p.tree_item_for(item).text(0) == "Ana · C1 — pessoal"
 
 
+def test_unmark_personal(qtbot, panel_with_fakes, fakes, tmp_path):
+    p = panel_with_fakes
+    do_triage(qtbot, p)
+    select(p, "Ana")
+    p.personal_btn.click()
+    assert p.personal_btn.text() == "Desmarcar como pessoal"
+    assert p.personal_btn.isEnabled()
+    p.personal_btn.click()
+    qtbot.waitUntil(lambda: not p.busy, timeout=5000)
+    store = PersonalContacts(tmp_path)
+    assert not store.is_personal("Ana", None)
+    assert not store.is_personal("outro", "5511999")  # telefone gravado junto com o título sai também
+    ana = next(i for i in p.items if i.ref.title == "Ana")
+    assert not ana.personal and ana.group == "simples"
+    assert "Desmarcado como pessoal" in p.status.text()
+    assert p.personal_btn.text() == "Marcar como pessoal"
+
+
 def test_personal_item_not_prepared(qtbot, panel_with_fakes, fakes):
     p = panel_with_fakes
     do_triage(qtbot, p)

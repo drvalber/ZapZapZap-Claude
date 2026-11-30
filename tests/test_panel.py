@@ -570,3 +570,33 @@ def test_close_window_without_open_item(qtbot, tmp_path, make_panel, fakes):
     p.skip_btn.click()
     w.close()
     assert fakes.skip_calls == ["Ana"]
+
+
+def test_notes_persist_across_panels(qtbot, make_panel, tmp_path):
+    p = make_panel([FakeBridge(), FakeBridge(), FakeBridge()])
+    p.notes.setPlainText("ligar p/ farmácia sexta")
+    qtbot.wait(1300)
+    assert (tmp_path / "notas.txt").read_text(encoding="utf-8") == "ligar p/ farmácia sexta"
+    q = make_panel([FakeBridge(), FakeBridge(), FakeBridge()])
+    assert q.notes.toPlainText() == "ligar p/ farmácia sexta"
+
+
+def test_notes_flush_on_close(qtbot, make_panel, tmp_path):
+    p = make_panel([FakeBridge(), FakeBridge(), FakeBridge()])
+    p.notes.setPlainText("rascunho longo")
+    p.flush_notes()
+    assert (tmp_path / "notas.txt").read_text(encoding="utf-8") == "rascunho longo"
+
+
+def test_panel_splitter_sizes_remembered(qtbot, make_panel, tmp_path):
+    p = make_panel([FakeBridge(), FakeBridge(), FakeBridge()])
+    assert [p.splitter.widget(i) for i in range(3)] == [p.queue, p.detail, p.notes]
+    p.splitter.splitterMoved.emit(10, 1)
+    assert AppConfig(tmp_path).panel_sizes == p.splitter.sizes()
+    AppConfig(tmp_path).set_panel_sizes([300, 200, 100])
+    q = make_panel([FakeBridge(), FakeBridge(), FakeBridge()])
+    q.resize(400, 900)
+    q.show()
+    qtbot.waitExposed(q)
+    s = q.splitter.sizes()
+    assert s[0] > s[1] > s[2]

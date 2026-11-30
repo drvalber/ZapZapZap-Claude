@@ -63,6 +63,10 @@ Preencha cada seção, em texto simples:
 4. A mesma pessoa em 2 contas aparece como **um único item**.
 5. **Contatos pessoais** são reconhecidos pelo nome salvo na triagem (e também pelo número quando a conversa é aberta). Se a mesma pessoa estiver salva com outro nome em outra conta, aquela conversa ainda pode ir para o Claude até você marcá-la como pessoal lá também.
 
+## Bloco de notas
+
+O espaço preto com letra verde, abaixo da área do item, é um bloco de notas seu: lembretes ou mensagens longas que você escreve aos poucos. Ele é salvo sozinho (cerca de 1 segundo depois que você para de digitar, e ao fechar o app) em `notas.txt`, na pasta de dados do app, legível só pelo seu usuário. O texto nunca vai para o Claude nem para o WhatsApp. As divisórias entre a fila, o item e as notas podem ser arrastadas, e as alturas ficam guardadas.
+
 ## Garantias de segurança
 
 - Nada é enviado sem você clicar em **Enviar**.

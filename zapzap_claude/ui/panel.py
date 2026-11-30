@@ -7,19 +7,20 @@ registrado em log nem gravado em disco aqui.
 from datetime import date
 from pathlib import Path
 
-from PyQt6.QtCore import QThreadPool, QUrl
+from PyQt6.QtCore import Qt, QThreadPool, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
-    QGridLayout, QLabel, QMenu, QPushButton, QToolButton, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QGridLayout, QLabel, QMenu, QSplitter, QPushButton, QToolButton, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from zapzap_claude import send_flow
 from zapzap_claude.knowledge import Knowledge
 from zapzap_claude.models import ChatRef, TriageItem
 from zapzap_claude.send_flow import Prepared, Refused
-from zapzap_claude.store import AppConfig, DisclaimerLog, PersonalContacts
+from zapzap_claude.store import AppConfig, DisclaimerLog, NotesStore, PersonalContacts
 from zapzap_claude.triage import triage
 from zapzap_claude.ui.item_view import ItemView
+from zapzap_claude.ui.notes_view import NotesView
 from zapzap_claude.ui.queue_tree import GROUP_TITLES, GROUPS, QueueTree, item_label  # noqa: F401
 from zapzap_claude.ui.triage_worker import TriageJob
 from zapzap_claude.wa.bridge import SCAN_TIMEOUT_MS, BridgeError
@@ -46,6 +47,7 @@ class Panel(QWidget):
         self.personal = PersonalContacts(base)
         self.disclaimers = DisclaimerLog(base)
         self.config = AppConfig(base)
+        self._base = Path(base)
 
         self.items: list[TriageItem] = []
         self.current: TriageItem | None = None
@@ -72,6 +74,18 @@ class Panel(QWidget):
         self.detail = ItemView()
         self.recipient, self.summary_label = self.detail.recipient, self.detail.summary_label
         self.note_label, self.editor = self.detail.note_label, self.detail.editor
+        self.notes = NotesView(NotesStore(self._base))
+        # fila / item / notas: divisórias arrastáveis, alturas lembradas ao reabrir
+        self.splitter = QSplitter(Qt.Orientation.Vertical)
+        for i, w in enumerate((self.queue, self.detail, self.notes)):
+            self.splitter.addWidget(w)
+            self.splitter.setCollapsible(i, False)
+            self.splitter.setStretchFactor(i, (2, 1, 1)[i])
+        sizes = self.config.panel_sizes
+        if sizes is not None and sum(sizes) > 0:
+            self.splitter.setSizes(sizes)
+        self.splitter.splitterMoved.connect(
+            lambda *_: self.config.set_panel_sizes(self.splitter.sizes()))
         self.send_btn = QPushButton("Enviar")
         self.skip_btn = QPushButton("Pular")
         self.move_btn = QToolButton()
@@ -119,8 +133,7 @@ class Panel(QWidget):
         lay = QVBoxLayout(self)
         lay.addLayout(top)
         lay.addWidget(self.status)
-        lay.addWidget(self.queue, 2)
-        lay.addWidget(self.detail, 1)
+        lay.addWidget(self.splitter, 1)
         lay.addLayout(bottom)
 
         self.triage_btn.clicked.connect(self.start_triage)
@@ -498,6 +511,10 @@ class Panel(QWidget):
             self.sequence = False
         self._set_busy(True)
         self._retriage(it, "Desmarcado como pessoal.")
+
+    def flush_notes(self) -> None:
+        """Grava o bloco de notas já (chamado ao fechar a janela)."""
+        self.notes.flush()
 
     def insert_urgency(self) -> None:
         if self._editable():

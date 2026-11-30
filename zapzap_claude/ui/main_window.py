@@ -69,6 +69,12 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, e) -> None:
         """Ao fechar, a conversa aberta pelo app e não enviada volta a ficar não lida."""
+        flush = getattr(self.panel, "flush_notes", None)
+        if flush is not None:
+            try:
+                flush()
+            except OSError:  # disco cheio etc.: não impede fechar
+                pass
         leave = getattr(self.panel, "leave_current", None)
         if leave is not None:
             try:

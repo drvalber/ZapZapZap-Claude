@@ -10,7 +10,7 @@ from pathlib import Path
 from PyQt6.QtCore import QThreadPool, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
-    QHBoxLayout, QLabel, QMenu, QPushButton, QToolButton, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QGridLayout, QLabel, QMenu, QPushButton, QToolButton, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from zapzap_claude import send_flow
@@ -84,21 +84,44 @@ class Panel(QWidget):
         self.personal_btn = QPushButton("Marcar como pessoal")
         self.urgency_btn = QPushButton("Inserir locais de urgência")
 
-        top = QHBoxLayout()
-        for w in (self.triage_btn, self.sequence_btn, self.edit_btn):
-            top.addWidget(w)
-        row1, row2 = QHBoxLayout(), QHBoxLayout()
-        for w in (self.send_btn, self.skip_btn, self.move_btn):
-            row1.addWidget(w)
-        for w in (self.personal_btn, self.urgency_btn):
-            row2.addWidget(w)
+        tips = {
+            self.triage_btn: "Lê as conversas não lidas das 3 contas e o Claude separa em "
+                             "Simples, Rascunho e Manual.",
+            self.sequence_btn: "Abre os itens de Simples um após o outro: revise, clique Enviar "
+                               "e o próximo abre sozinho.",
+            self.edit_btn: "Abre o arquivo de respostas (horários, valores, endereços) "
+                           "que o Claude usa nas sugestões.",
+            self.send_btn: "Envia o texto da caixa acima para a conversa aberta. "
+                           "Nada é enviado sem este clique.",
+            self.skip_btn: "Deixa este item para depois; a conversa continua não lida.",
+            self.move_btn: "Muda o item de grupo (Simples, Rascunho ou Manual).",
+            self.personal_btn: "Contato pessoal: nunca mais vai para o Claude e a conversa "
+                               "continua não lida. Em item pessoal, desfaz a marcação.",
+            self.urgency_btn: "Insere no texto os locais de atendimento de urgência "
+                              "do arquivo de respostas.",
+        }
+        for w, tip in tips.items():
+            w.setToolTip(tip)
+
+        # Grades que cabem na largura mínima do painel: os botões de texto longo ocupam a
+        # linha inteira, para nenhum ficar cortado.
+        top = QGridLayout()
+        top.addWidget(self.triage_btn, 0, 0)
+        top.addWidget(self.edit_btn, 0, 1)
+        top.addWidget(self.sequence_btn, 1, 0, 1, 2)
+        bottom = QGridLayout()
+        bottom.addWidget(self.send_btn, 0, 0)
+        bottom.addWidget(self.skip_btn, 0, 1)
+        bottom.addWidget(self.move_btn, 0, 2)
+        bottom.addWidget(self.personal_btn, 1, 0, 1, 3)
+        bottom.addWidget(self.urgency_btn, 2, 0, 1, 3)
+        self.move_btn.setSizePolicy(self.send_btn.sizePolicy())
         lay = QVBoxLayout(self)
         lay.addLayout(top)
         lay.addWidget(self.status)
         lay.addWidget(self.queue, 2)
         lay.addWidget(self.detail, 1)
-        lay.addLayout(row1)
-        lay.addLayout(row2)
+        lay.addLayout(bottom)
 
         self.triage_btn.clicked.connect(self.start_triage)
         self.sequence_btn.clicked.connect(self.start_sequence)

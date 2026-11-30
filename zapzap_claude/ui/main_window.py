@@ -49,12 +49,14 @@ class MainWindow(QMainWindow):
     def _layout_split(self) -> None:
         """WhatsApp fica com a maior parte da largura; o painel, uma coluna lateral.
         (Sem isso o painel podia empurrar o WhatsApp para ~120 px e ele não desenhava as mensagens.)"""
-        self.panel.setMinimumWidth(PANEL_MIN_WIDTH)
-        self.panel.setMaximumWidth(PANEL_MAX_WIDTH)
+        # nunca mais estreito do que os botões do painel precisam (depende da fonte do sistema)
+        need = max(PANEL_MIN_WIDTH, self.panel.minimumSizeHint().width())
+        self.panel.setMinimumWidth(need)
+        self.panel.setMaximumWidth(max(PANEL_MAX_WIDTH, need))
         self._split.setStretchFactor(0, 1)
         self._split.setStretchFactor(1, 0)
         total = max(self.width(), WHATSAPP_MIN_WIDTH + PANEL_MIN_WIDTH)
-        side = min(PANEL_MAX_WIDTH, max(PANEL_MIN_WIDTH, total // 4))
+        side = min(self.panel.maximumWidth(), max(self.panel.minimumWidth(), total // 4))
         self._split.setSizes([total - side, side])
 
     def set_panel(self, panel: QWidget) -> None:

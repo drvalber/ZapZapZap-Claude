@@ -86,3 +86,27 @@ def test_main_window_shows_saved_notice(qtbot, tmp_path):
     assert w.statusBar().currentMessage() == "Salvo em /home/x/Downloads/foto.jpg"
     w.accounts[0].downloadFinished.emit("/home/x/Downloads/video.mp4", False)
     assert w.statusBar().currentMessage() == "Não foi possível salvar video.mp4"
+
+
+def test_panel_buttons_fit_at_min_width(qtbot, tmp_path):
+    from zapzap_claude.ui.panel import Panel
+
+    class B:
+        def wait(self, fn, *a, **k):
+            return "ready" if fn == "state" else []
+
+    w = MainWindow(tmp_path, panel=QWidget(), load=False)
+    qtbot.addWidget(w)
+    p = Panel(tmp_path, [B(), B(), B()])
+    w.set_panel(p)
+    w.resize(800, 700)  # janela estreita: o painel fica na largura mínima
+    w.show()
+    qtbot.waitExposed(w)
+    p.personal_btn.setText("Desmarcar como pessoal")  # o texto mais longo que o botão assume
+    w.set_panel(p)
+    qtbot.wait(50)
+    for b in (p.triage_btn, p.sequence_btn, p.edit_btn, p.send_btn, p.skip_btn,
+              p.move_btn, p.personal_btn, p.urgency_btn):
+        assert b.width() >= b.minimumSizeHint().width(), b.text()
+        assert b.toolTip()
+        assert b.geometry().right() <= p.width(), b.text()

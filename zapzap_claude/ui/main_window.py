@@ -1,7 +1,9 @@
 from pathlib import Path
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QInputDialog, QMainWindow, QSplitter, QTabBar, QTabWidget, QWidget
+from PyQt6.QtWidgets import (
+    QInputDialog, QMainWindow, QSplitter, QStackedLayout, QStackedWidget, QTabBar, QTabWidget, QWidget,
+)
 
 from zapzap_claude.store import AppConfig
 from zapzap_claude.wa.account import AccountView
@@ -37,6 +39,11 @@ class MainWindow(QMainWindow):
         for acc, name in zip(self.accounts, self.config.account_names):
             self.tabs.addTab(acc, name)
             acc.downloadFinished.connect(self._on_download_finished)
+        # As 3 contas ficam empilhadas e todas "visíveis"; a escolhida fica por cima. Numa aba
+        # comum as de trás ficariam escondidas, e o Chromium congela o desenho e desacelera os
+        # temporizadores delas: a triagem só conseguia ler a conta em tela.
+        self.tabs.findChild(QStackedWidget).layout().setStackingMode(
+            QStackedLayout.StackingMode.StackAll)
         self.panel = panel if panel is not None else QWidget()
         self._split = QSplitter(Qt.Orientation.Horizontal)
         self._split.addWidget(self.tabs)

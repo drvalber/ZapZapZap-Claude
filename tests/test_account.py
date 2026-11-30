@@ -110,3 +110,28 @@ def test_panel_buttons_fit_at_min_width(qtbot, tmp_path):
         assert b.width() >= b.minimumSizeHint().width(), b.text()
         assert b.toolTip()
         assert b.geometry().right() <= p.width(), b.text()
+
+
+def test_background_accounts_stay_active(qtbot, tmp_path):
+    """A triagem lê as 3 contas: as que não estão em tela não podem ficar 'escondidas'
+    (o Chromium congela o desenho e desacelera os temporizadores de páginas escondidas)."""
+    from PyQt6.QtCore import QUrl
+
+    w = MainWindow(tmp_path, panel=QWidget(), load=False)
+    qtbot.addWidget(w)
+    w.resize(1200, 800)
+    w.show()
+    qtbot.waitExposed(w)
+    for a in w.accounts:
+        with qtbot.waitSignal(a.page().loadFinished, timeout=10000):
+            a.setHtml("<html><body>x</body></html>", QUrl("https://web.whatsapp.com/"))
+    w.show_account(0)
+    qtbot.wait(300)
+    for a in w.accounts:
+        with qtbot.waitCallback() as cb:
+            a.page().runJavaScript("document.visibilityState", cb)
+        assert cb.args == ["visible"]
+    # a conta escolhida continua sendo a que aparece por cima
+    w.show_account(2)
+    assert w.tabs.currentWidget() is w.accounts[2]
+    assert w.accounts[2].isVisible()

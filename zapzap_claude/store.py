@@ -66,6 +66,32 @@ class PersonalContacts:
         _save(self._path, d)
 
 
+class NotesStore:
+    """Bloco de notas do painel: um texto livre em notas.txt, só para o dono (0600).
+    Nunca vai para log, Claude ou WhatsApp."""
+
+    def __init__(self, base: Path):
+        self._path = Path(base) / "notas.txt"
+
+    def load(self) -> str:
+        try:
+            return self._path.read_bytes().decode("utf-8", errors="replace")
+        except FileNotFoundError:
+            return ""
+
+    def save(self, text: str) -> None:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._path.with_suffix(".txt.tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(text.encode("utf-8"))
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:  # sistemas sem permissões POSIX
+            pass
+        tmp.replace(self._path)
+
+
 def _secret(base: Path) -> bytes:
     """Segredo local de 32 bytes (segredo.key, 0600), criado no primeiro uso."""
     path = Path(base) / "segredo.key"
@@ -134,4 +160,17 @@ class AppConfig:
         names = self.account_names
         names[i] = name
         cfg["account_names"] = names
+        _save(self._path, cfg)
+
+    @property
+    def panel_sizes(self) -> list[int] | None:
+        """Alturas de fila / item / notas no painel, ou None (usa o padrão)."""
+        v = _load(self._path, {}).get("panel_sizes")
+        if isinstance(v, list) and len(v) == 3 and all(type(x) is int and x >= 0 for x in v):
+            return v
+        return None
+
+    def set_panel_sizes(self, sizes: list[int]) -> None:
+        cfg = _load(self._path, {})
+        cfg["panel_sizes"] = [int(x) for x in sizes]
         _save(self._path, cfg)

@@ -44,3 +44,34 @@ def test_personal_remove_takes_paired_phone(tmp_path):
     assert not pc.is_personal("Ana", None)
     assert not pc.is_personal("x", "5511999")
     assert pc.is_personal("Bia", None) and pc.is_personal("x", "5511888")
+
+
+def test_notes_roundtrip_utf8_and_0600(tmp_path):
+    import os
+    from zapzap_claude.store import NotesStore
+    f = tmp_path / "notas.txt"
+    f.write_text("velho", encoding="utf-8")
+    os.chmod(f, 0o644)
+    ns = NotesStore(tmp_path)
+    ns.save("ligar sexta ✓ 😀\nlinha 2")
+    assert NotesStore(tmp_path).load() == "ligar sexta ✓ 😀\nlinha 2"
+    assert f.stat().st_mode & 0o777 == 0o600
+
+
+def test_notes_missing_or_bad_bytes(tmp_path):
+    from zapzap_claude.store import NotesStore
+    assert NotesStore(tmp_path).load() == ""
+    (tmp_path / "notas.txt").write_bytes(b"ok \xff")
+    assert NotesStore(tmp_path).load().startswith("ok ")
+
+
+def test_panel_sizes(tmp_path):
+    import json
+    from zapzap_claude.store import AppConfig
+    c = AppConfig(tmp_path)
+    assert c.panel_sizes is None
+    c.set_panel_sizes([1, 2, 3])
+    assert AppConfig(tmp_path).panel_sizes == [1, 2, 3]
+    for bad in ("x", [1, 2], [1, "a", 3]):
+        (tmp_path / "config.json").write_text(json.dumps({"panel_sizes": bad}))
+        assert AppConfig(tmp_path).panel_sizes is None

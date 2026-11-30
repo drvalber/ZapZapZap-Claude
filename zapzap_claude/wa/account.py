@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 
-from PyQt6.QtCore import QStandardPaths, QUrl
+from PyQt6.QtCore import QStandardPaths, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWebEngineCore import (
     QWebEngineDownloadRequest,
@@ -81,6 +81,8 @@ class AccountPage(QWebEnginePage):
 
 
 class AccountView(QWebEngineView):
+    downloadFinished = pyqtSignal(str, bool)  # caminho do arquivo, salvou?
+
     def __init__(self, index: int, base: Path, load: bool = True, url: str = WHATSAPP_URL):
         super().__init__()
         name = f"conta{index + 1}"
@@ -93,6 +95,9 @@ class AccountView(QWebEngineView):
             QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies
         )
         self.profile_.setHttpUserAgent(user_agent())
+        self.download_dir = QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.DownloadLocation
+        )
         self.profile_.downloadRequested.connect(self._on_download)
         page = AccountPage(self.profile_, self)
         self.setPage(page)
@@ -104,8 +109,14 @@ class AccountView(QWebEngineView):
         if load:
             self.load(QUrl(url))
 
-    @staticmethod
-    def _on_download(req: QWebEngineDownloadRequest) -> None:
-        folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
-        req.setDownloadDirectory(folder)
+    def _on_download(self, req: QWebEngineDownloadRequest) -> None:
+        req.setDownloadDirectory(self.download_dir)
+        req.isFinishedChanged.connect(lambda: self._download_done(req))
         req.accept()
+
+    def _download_done(self, req: QWebEngineDownloadRequest) -> None:
+        if not req.isFinished():
+            return
+        ok = req.state() == QWebEngineDownloadRequest.DownloadState.DownloadCompleted
+        path = str(Path(req.downloadDirectory()) / req.downloadFileName())
+        self.downloadFinished.emit(path, ok)

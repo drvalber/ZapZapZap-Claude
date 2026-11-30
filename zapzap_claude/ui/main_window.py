@@ -36,6 +36,7 @@ class MainWindow(QMainWindow):
         self.accounts = [AccountView(i, base, load=load) for i in range(N_ACCOUNTS)]
         for acc, name in zip(self.accounts, self.config.account_names):
             self.tabs.addTab(acc, name)
+            acc.downloadFinished.connect(self._on_download_finished)
         self.panel = panel if panel is not None else QWidget()
         self._split = QSplitter(Qt.Orientation.Horizontal)
         self._split.addWidget(self.tabs)
@@ -73,6 +74,13 @@ class MainWindow(QMainWindow):
             except Exception:  # noqa: BLE001 - fechar a janela nunca deve falhar
                 pass
         super().closeEvent(e)
+
+    def _on_download_finished(self, path: str, ok: bool) -> None:
+        """Aviso na barra de status: foto/vídeo baixado do WhatsApp foi salvo (ou não)."""
+        if ok:
+            self.statusBar().showMessage(f"Salvo em {path}", 8000)
+        else:
+            self.statusBar().showMessage(f"Não foi possível salvar {Path(path).name}", 8000)
 
     def show_account(self, i: int) -> None:
         self.tabs.setCurrentIndex(i)

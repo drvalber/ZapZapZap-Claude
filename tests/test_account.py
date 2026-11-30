@@ -58,3 +58,31 @@ def test_links_open_in_system_browser(qtbot, tmp_path, monkeypatch):
     assert opened == ["https://example.com/a", "https://example.org/b"]
     # navegacao do proprio WhatsApp segue normal
     assert account.is_whatsapp(QUrl("https://web.whatsapp.com/"))
+
+
+def test_download_is_saved_and_reported(qtbot, tmp_path):
+    from PyQt6.QtCore import QUrl
+
+    v = AccountView(0, tmp_path, load=False)
+    qtbot.addWidget(v)
+    v.download_dir = str(tmp_path / "baixados")
+    with qtbot.waitSignal(v.page().loadFinished, timeout=10000):
+        v.setHtml("<html><body></body></html>", QUrl("https://web.whatsapp.com/"))
+    js = ("const b=new Blob([new Uint8Array([1,2,3])],{type:'image/jpeg'});"
+          "const a=document.createElement('a');a.href=URL.createObjectURL(b);"
+          "a.download='foto.jpg';document.body.appendChild(a);a.click();")
+    with qtbot.waitSignal(v.downloadFinished, timeout=10000) as sig:
+        v.page().runJavaScript(js)
+    path, ok = sig.args
+    assert ok is True
+    assert path == str(tmp_path / "baixados" / "foto.jpg")
+    assert (tmp_path / "baixados" / "foto.jpg").read_bytes() == b"\x01\x02\x03"
+
+
+def test_main_window_shows_saved_notice(qtbot, tmp_path):
+    w = MainWindow(tmp_path, panel=QWidget(), load=False)
+    qtbot.addWidget(w)
+    w.accounts[1].downloadFinished.emit("/home/x/Downloads/foto.jpg", True)
+    assert w.statusBar().currentMessage() == "Salvo em /home/x/Downloads/foto.jpg"
+    w.accounts[0].downloadFinished.emit("/home/x/Downloads/video.mp4", False)
+    assert w.statusBar().currentMessage() == "Não foi possível salvar video.mp4"

@@ -9,11 +9,16 @@ cd /caminho/para/ZapZapZap-Claude
 .venv/bin/python -m zapzap_claude
 ```
 
-Se a pasta `.venv` não existir, recrie-a (precisa só do `uv`; o PyQt6 e o QtWebEngine ficam dentro da própria pasta do app, sem depender de outros programas do sistema):
+O PyQt6 e o QtWebEngine vêm do sistema, não do pip: os pacotes do pip não tocam os vídeos do WhatsApp (H.264/AAC), e os do Arch tocam. Instale-os como pacotes explícitos, para que não sejam removidos junto com outro programa:
 
 ```bash
-uv venv .venv
-uv pip install --python .venv/bin/python -e .                 # PyQt6 + PyQt6-WebEngine
+sudo pacman -S --asexplicit python-pyqt6 python-pyqt6-webengine
+```
+
+Se a pasta `.venv` não existir, recrie-a enxergando os pacotes do sistema (não instale `PyQt6` pelo pip dentro dela, ou os vídeos param de tocar):
+
+```bash
+uv venv --system-site-packages .venv
 uv pip install --python .venv/bin/python pytest pytest-qt     # só para desenvolvimento/testes
 ```
 

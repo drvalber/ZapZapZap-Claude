@@ -2,7 +2,8 @@
 name = "zapzap-claude"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["PyQt6>=6.8", "PyQt6-WebEngine>=6.8"]
+# PyQt6/QtWebEngine vêm do sistema (pacman): os do pip não tocam vídeo H.264/AAC
+dependencies = []
 
 [build-system]
 requires = ["setuptools>=68"]

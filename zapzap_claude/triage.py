@@ -80,6 +80,31 @@ def _has_unknown_number(draft: str, knowledge_text: str) -> bool:
     return any(not any(d in k or k in d for k in known) for d in _digit_runs(draft))
 
 
+REPEAT_MIN_CHARS = 20  # textos curtos ("Bom dia!") se repetem entre pessoas diferentes
+
+
+def _repeat_key(preview: str) -> str:
+    return " ".join(preview.split()).casefold()
+
+
+def flag_repeats(items: list[TriageItem]) -> None:
+    """Itens diferentes com a mesma última mensagem (ex.: a mesma pessoa em dois números
+    desconhecidos) ganham uma nota apontando o outro. Nunca junta nem descarta itens."""
+    by_key: dict[str, list[TriageItem]] = {}
+    for it in items:
+        if it.personal:
+            continue
+        key = _repeat_key(it.ref.preview)
+        if len(key) >= REPEAT_MIN_CHARS:
+            by_key.setdefault(key, []).append(it)
+    for same in by_key.values():
+        for it in same:
+            others = ", ".join(f"{o.ref.title} (C{o.ref.account + 1})" for o in same if o is not it)
+            if others:
+                note = f"mesma mensagem que {others}"
+                it.note = f"{it.note}; {note}" if it.note else note
+
+
 def triage(chats: list[ChatRef], personal: PersonalContacts, knowledge: Knowledge,
            run=run_triage) -> list[TriageItem]:
     people = merge_people([c for c in chats if not c.is_group])
@@ -126,4 +151,5 @@ def triage(chats: list[ChatRef], personal: PersonalContacts, knowledge: Knowledg
             draft = ""
         items.append(TriageItem(slot[0], group, r.get("resumo", ""), draft, r.get("motivo", ""),
                                 clinical, False, note=note, others=slot[1:]))
+    flag_repeats(items)
     return sorted(items, key=lambda i: _ORDER[i.group])  # estável: mantém a ordem do WhatsApp

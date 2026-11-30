@@ -60,7 +60,7 @@ Preencha cada seção, em texto simples:
 
    Se você sair de um item aberto sem enviar (selecionando outro item, clicando **Triar** de novo ou fechando o app), o app faz o mesmo que **Pular**: remarca a conversa como não lida. Se a preparação falhar (contato não encontrado, conversa mudou etc.), a conversa continua (ou volta a ficar) não lida.
 3. **Responder em sequência** percorre só o grupo **Simples**, item por item (Enviar ou Pular passam para o próximo); Rascunho e Manual você abre clicando no item.
-4. A mesma pessoa em 2 contas aparece como **um único item**.
+4. A mesma pessoa em 2 contas aparece como **um único item**. Conversas diferentes com a **mesma última mensagem** (por exemplo, alguém escrevendo de dois números desconhecidos) continuam separadas, mas cada uma ganha a nota "mesma mensagem que …". Mensagens curtas, com menos de 20 letras ("Bom dia!"), não contam.
 5. **Contatos pessoais** são reconhecidos pelo nome salvo na triagem (e também pelo número quando a conversa é aberta). Se a mesma pessoa estiver salva com outro nome em outra conta, aquela conversa ainda pode ir para o Claude até você marcá-la como pessoal lá também.
 
 ## Bloco de notas

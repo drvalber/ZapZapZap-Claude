@@ -148,3 +148,38 @@ def test_recency_key_order():
     assert recency_key("sábado", today) < recency_key("domingo", today) < recency_key("segunda-feira", today)
     assert recency_key("???", today) < recency_key("20/11/2026", today)
     assert recency_key("11:00", today) > recency_key("10:00", today)
+
+
+def _all_simples(payload):
+    return [res(p["id"]) for p in payload]
+
+
+def test_repeated_message_from_different_people_is_flagged(env):
+    personal, k = env
+    msg = "Olá, gostaria de marcar uma consulta para a semana que vem"
+    chats = [chat("+55 11 91111-1111", preview=msg), chat("+55 21 92222-2222", account=1, preview=" olá, GOSTARIA de marcar uma consulta  para a semana que vem"),
+             chat("Bia", preview="outra coisa bem diferente aqui")]
+    items = {i.ref.title: i for i in triage(chats, personal, k, run=lambda p, t, *a, **kw: _all_simples(p))}
+    assert items["+55 11 91111-1111"].note == "mesma mensagem que +55 21 92222-2222 (C2)"
+    assert items["+55 21 92222-2222"].note == "mesma mensagem que +55 11 91111-1111 (C1)"
+    assert items["Bia"].note == ""
+
+
+def test_short_or_empty_repeats_not_flagged(env):
+    personal, k = env
+    chats = [chat("Ana", preview="Bom dia!"), chat("Caio", preview="bom dia!"),
+             chat("Duda", preview=""), chat("Edu", preview="")]
+    items = triage(chats, personal, k, run=lambda p, t, *a, **kw: _all_simples(p))
+    assert all(i.note == "" for i in items)
+
+
+def test_repeat_note_appends_to_existing_note(env):
+    personal, k = env
+    msg = "pode me ligar no 11 98888-7777 quando puder por favor"
+    chats = [chat("Ana", preview=msg), chat("Caio", account=2, preview=msg)]
+
+    def run(p, t, *a, **kw):
+        return [res(x["id"], rascunho="ligo no 11 98888-7777") for x in p]
+
+    items = {i.ref.title: i for i in triage(chats, personal, k, run=run)}
+    assert items["Ana"].note == "informação não está no arquivo; mesma mensagem que Caio (C3)"

@@ -9,6 +9,7 @@ from PyQt6.QtWebEngineCore import (
     QWebEnginePage,
     QWebEnginePermission,
     QWebEngineProfile,
+    QWebEngineScript,
 )
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 
@@ -35,6 +36,33 @@ def open_external(url: QUrl) -> bool:
     if url.scheme().lower() not in EXTERNAL_SCHEMES:
         return False
     return QDesktopServices.openUrl(url)
+
+
+# Conta silenciada: o WhatsApp Web toca o "plim" de mensagem nova com um áudio fora da tela vindo de
+# um endereço do próprio site (ou pela Web Audio). Áudios de voz e vídeos vêm de endereços blob: e
+# continuam tocando. As notificações seguem chegando, só que sem som.
+_SILENCE_JS = """(function () {
+  window.__zzSilenced = %s;
+  if (window.__zzSilencePatched) return;
+  window.__zzSilencePatched = true;
+  function isNotificationSound(el) {
+    var s = el.currentSrc || el.src || "";
+    return s !== "" && s.indexOf("blob:") !== 0;
+  }
+  var play = HTMLMediaElement.prototype.play;
+  HTMLAudioElement.prototype.play = function () {
+    if (window.__zzSilenced && isNotificationSound(this)) return Promise.resolve();
+    return play.apply(this, arguments);
+  };
+  if (window.AudioBufferSourceNode) {
+    var start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function () {
+      if (window.__zzSilenced) return;
+      return start.apply(this, arguments);
+    };
+  }
+})();"""
+SILENCE_SCRIPT_NAME = "zapzap-silencio"
 
 
 def is_whatsapp(url: QUrl) -> bool:
@@ -83,7 +111,8 @@ class AccountPage(QWebEnginePage):
 class AccountView(QWebEngineView):
     downloadFinished = pyqtSignal(str, bool)  # caminho do arquivo, salvou?
 
-    def __init__(self, index: int, base: Path, load: bool = True, url: str = WHATSAPP_URL):
+    def __init__(self, index: int, base: Path, load: bool = True, url: str = WHATSAPP_URL,
+                 silenced: bool = False):
         super().__init__()
         name = f"conta{index + 1}"
         root = Path(base) / "perfis" / name
@@ -102,12 +131,30 @@ class AccountView(QWebEngineView):
         page = AccountPage(self.profile_, self)
         self.setPage(page)
         self.bridge = WABridge(page)
+        self.silenced = False
+        self.set_silenced(silenced)
         # O Qt exige que a pagina seja destruida antes do perfil; filhos sao
         # destruidos na ordem de criacao, entao o perfil vai para o fim da lista.
         self.profile_.setParent(None)
         self.profile_.setParent(self)
         if load:
             self.load(QUrl(url))
+
+    def set_silenced(self, on: bool) -> None:
+        """Liga/desliga o som das notificações desta conta: vale na hora e nas próximas cargas."""
+        self.silenced = bool(on)
+        scripts = self.page().scripts()
+        for old in scripts.find(SILENCE_SCRIPT_NAME):
+            scripts.remove(old)
+        src = _SILENCE_JS % ("true" if self.silenced else "false")
+        script = QWebEngineScript()
+        script.setName(SILENCE_SCRIPT_NAME)
+        script.setSourceCode(src)
+        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+        script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+        script.setRunsOnSubFrames(False)
+        scripts.insert(script)
+        self.page().runJavaScript(src)
 
     def _on_download(self, req: QWebEngineDownloadRequest) -> None:
         req.setDownloadDirectory(self.download_dir)

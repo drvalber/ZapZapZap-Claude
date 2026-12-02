@@ -163,6 +163,22 @@ class AppConfig:
         _save(self._path, cfg)
 
     @property
+    def silenced_accounts(self) -> list[int]:
+        """Contas cujas notificações chegam sem som."""
+        v = _load(self._path, {}).get("silenced_accounts", [])
+        n = len(self.DEFAULT_NAMES)
+        return sorted({x for x in v if type(x) is int and 0 <= x < n}) if isinstance(v, list) else []
+
+    def set_silenced(self, i: int, on: bool) -> None:
+        if not 0 <= i < len(self.DEFAULT_NAMES):
+            raise IndexError(i)
+        cfg = _load(self._path, {})
+        s = set(self.silenced_accounts)
+        s.add(i) if on else s.discard(i)
+        cfg["silenced_accounts"] = sorted(s)
+        _save(self._path, cfg)
+
+    @property
     def panel_sizes(self) -> list[int] | None:
         """Alturas de fila / item / notas no painel, ou None (usa o padrão)."""
         v = _load(self._path, {}).get("panel_sizes")

@@ -135,3 +135,70 @@ def test_background_accounts_stay_active(qtbot, tmp_path):
     w.show_account(2)
     assert w.tabs.currentWidget() is w.accounts[2]
     assert w.accounts[2].isVisible()
+
+
+def _play_state(qtbot, v, src):
+    """Toca um <audio> com `src` e devolve se ele saiu de pausa (play() tira de pausa na hora)."""
+    out = []
+    js = f"(function(){{var a=new Audio({src!r}); a.play().catch(function(){{}}); return !a.paused;}})()"
+    v.page().runJavaScript(js, out.append)
+    qtbot.waitUntil(lambda: bool(out), timeout=5000)
+    return out[0]
+
+
+def _load_blank(qtbot, v):
+    from PyQt6.QtCore import QUrl
+    from PyQt6.QtWebEngineCore import QWebEngineSettings
+    # no teste não há clique do usuário; sem isso o Chromium recusa qualquer play()
+    v.page().settings().setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, False)
+    with qtbot.waitSignal(v.page().loadFinished, timeout=10000):
+        v.setHtml("<html><body></body></html>", QUrl("https://web.whatsapp.com/"))
+
+
+def test_silenced_account_skips_notification_sound_but_plays_voice_notes(qtbot, tmp_path):
+    v = AccountView(0, tmp_path, load=False, silenced=True)
+    qtbot.addWidget(v)
+    _load_blank(qtbot, v)
+    assert _play_state(qtbot, v, "https://web.whatsapp.com/notification.mp3") is False
+    assert _play_state(qtbot, v, "blob:https://web.whatsapp.com/abc") is True  # áudio de voz
+    v.set_silenced(False)  # vale na hora, sem recarregar
+    assert _play_state(qtbot, v, "https://web.whatsapp.com/notification.mp3") is True
+    v.set_silenced(True)
+    _load_blank(qtbot, v)  # e continua valendo depois de recarregar a página
+    assert _play_state(qtbot, v, "https://web.whatsapp.com/notification.mp3") is False
+
+
+def test_account_with_sound_plays_notification(qtbot, tmp_path):
+    v = AccountView(0, tmp_path, load=False)
+    qtbot.addWidget(v)
+    _load_blank(qtbot, v)
+    assert v.silenced is False
+    assert _play_state(qtbot, v, "https://web.whatsapp.com/notification.mp3") is True
+
+
+def test_toggle_silence_from_window_is_saved_and_shown(qtbot, tmp_path):
+    w = MainWindow(tmp_path, panel=QWidget(), load=False)
+    qtbot.addWidget(w)
+    w.toggle_silenced(1)
+    assert w.accounts[1].silenced and not w.accounts[0].silenced
+    assert w.tabs.tabText(1) == "🔕 Conta 2" and w.tabs.tabText(0) == "Conta 1"
+    assert AppConfig(tmp_path).silenced_accounts == [1]
+    w2 = MainWindow(tmp_path, panel=QWidget(), load=False)  # reabrir o app mantém
+    qtbot.addWidget(w2)
+    assert w2.accounts[1].silenced and w2.tabs.tabText(1) == "🔕 Conta 2"
+    w2.toggle_silenced(1)
+    assert not w2.accounts[1].silenced and w2.tabs.tabText(1) == "Conta 2"
+    assert AppConfig(tmp_path).silenced_accounts == []
+
+
+def test_rename_keeps_silenced_marker(qtbot, tmp_path, monkeypatch):
+    w = MainWindow(tmp_path, panel=QWidget(), load=False)
+    qtbot.addWidget(w)
+    w.toggle_silenced(2)
+    seen = []
+    monkeypatch.setattr("zapzap_claude.ui.main_window.QInputDialog.getText",
+                        lambda *a, **k: seen.append(k.get("text")) or ("Clínica", True))
+    w.rename_account(2)
+    assert seen == ["Conta 3"]  # o diálogo mostra o nome sem o 🔕
+    assert w.tabs.tabText(2) == "🔕 Clínica"
+    assert AppConfig(tmp_path).account_names[2] == "Clínica"

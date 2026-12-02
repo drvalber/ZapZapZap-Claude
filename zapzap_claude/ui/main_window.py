@@ -2,7 +2,7 @@ from pathlib import Path
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
-    QInputDialog, QMainWindow, QSplitter, QStackedLayout, QStackedWidget, QTabBar, QTabWidget, QWidget,
+    QInputDialog, QMainWindow, QMenu, QSplitter, QStackedLayout, QStackedWidget, QTabBar, QTabWidget, QWidget,
 )
 
 from zapzap_claude.store import AppConfig
@@ -14,10 +14,21 @@ PANEL_MIN_WIDTH = 300
 PANEL_MAX_WIDTH = 480
 
 
+SILENCED_MARK = "🔕 "
+
+
 class _RenameTabBar(QTabBar):
-    def __init__(self, on_rename):
+    """Dois cliques renomeia; botão direito abre o menu da conta (silenciar)."""
+
+    def __init__(self, on_rename, on_menu=None):
         super().__init__()
         self._on_rename = on_rename
+        self._on_menu = on_menu
+
+    def contextMenuEvent(self, e):
+        i = self.tabAt(e.pos())
+        if i >= 0 and self._on_menu is not None:
+            self._on_menu(i, e.globalPos())
 
     def mouseDoubleClickEvent(self, e):
         i = self.tabAt(e.position().toPoint())
@@ -34,10 +45,12 @@ class MainWindow(QMainWindow):
         self.resize(1400, 860)
         self.config = AppConfig(base)
         self.tabs = QTabWidget()
-        self.tabs.setTabBar(_RenameTabBar(self.rename_account))
-        self.accounts = [AccountView(i, base, load=load) for i in range(N_ACCOUNTS)]
-        for acc, name in zip(self.accounts, self.config.account_names):
-            self.tabs.addTab(acc, name)
+        self.tabs.setTabBar(_RenameTabBar(self.rename_account, self._account_menu))
+        silenced = set(self.config.silenced_accounts)
+        self.accounts = [AccountView(i, base, load=load, silenced=i in silenced) for i in range(N_ACCOUNTS)]
+        for i, acc in enumerate(self.accounts):
+            self.tabs.addTab(acc, "")
+            self._update_tab(i)
             acc.downloadFinished.connect(self._on_download_finished)
         # As 3 contas ficam empilhadas e todas "visíveis"; a escolhida fica por cima. Numa aba
         # comum as de trás ficariam escondidas, e o Chromium congela o desenho e desacelera os
@@ -100,11 +113,33 @@ class MainWindow(QMainWindow):
     def show_account(self, i: int) -> None:
         self.tabs.setCurrentIndex(i)
 
+    def _update_tab(self, i: int) -> None:
+        acc = self.accounts[i]
+        mark = SILENCED_MARK if acc.silenced else ""
+        self.tabs.setTabText(i, mark + self.config.account_names[i])
+        self.tabs.setTabToolTip(i, "Notificações sem som (botão direito para reativar)" if acc.silenced
+                                else "Dois cliques renomeia; botão direito silencia as notificações")
+
+    def toggle_silenced(self, i: int) -> None:
+        on = not self.accounts[i].silenced
+        self.accounts[i].set_silenced(on)
+        self.config.set_silenced(i, on)
+        self._update_tab(i)
+        name = self.config.account_names[i]
+        self.statusBar().showMessage(f"{name}: notificações {'sem som' if on else 'com som'}", 5000)
+
+    def _account_menu(self, i: int, pos) -> None:
+        menu = QMenu(self)
+        label = "Reativar som das notificações" if self.accounts[i].silenced else "Silenciar notificações"
+        menu.addAction(label, lambda: self.toggle_silenced(i))
+        menu.addAction("Renomear…", lambda: self.rename_account(i))
+        menu.exec(pos)
+
     def rename_account(self, i: int) -> None:
         name, ok = QInputDialog.getText(
-            self, "Renomear conta", "Nome da conta:", text=self.tabs.tabText(i)
+            self, "Renomear conta", "Nome da conta:", text=self.config.account_names[i]
         )
         name = name.strip()
         if ok and name:
             self.config.set_account_name(i, name)
-            self.tabs.setTabText(i, name)
+            self._update_tab(i)

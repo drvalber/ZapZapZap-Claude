@@ -1,12 +1,13 @@
-"""Árvore da fila única: seções Simples → Rascunho → Manual com contagem."""
+"""Árvore da fila única: seções Aulas e contratos → Simples → Rascunho → Manual com contagem.
+A seção de aulas só aparece quando tem algum item."""
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import QTreeWidget, QTreeWidgetItem
 
 from zapzap_claude.models import TriageItem
 
-GROUPS = ("simples", "rascunho", "manual")
-GROUP_TITLES = {"simples": "Simples", "rascunho": "Rascunho", "manual": "Manual"}
+GROUPS = ("aulas", "simples", "rascunho", "manual")
+GROUP_TITLES = {"aulas": "Aulas e contratos", "simples": "Simples", "rascunho": "Rascunho", "manual": "Manual"}
 
 
 def item_label(item: TriageItem) -> str:
@@ -37,6 +38,8 @@ class QueueTree(QTreeWidget):
         bold.setBold(True)
         for g in GROUPS:
             members = [i for i in items if i.group == g]
+            if g == "aulas" and not members:
+                continue
             sec = QTreeWidgetItem([f"{GROUP_TITLES[g]} ({len(members)})"])
             sec.setFlags(Qt.ItemFlag.ItemIsEnabled)
             sec.setFont(0, bold)

@@ -108,7 +108,7 @@ class Panel(QWidget):
             self.send_btn: "Envia o texto da caixa acima para a conversa aberta. "
                            "Nada é enviado sem este clique.",
             self.skip_btn: "Deixa este item para depois; a conversa continua não lida.",
-            self.move_btn: "Muda o item de grupo (Simples, Rascunho ou Manual).",
+            self.move_btn: "Muda o item de grupo (Aulas e contratos, Simples, Rascunho ou Manual).",
             self.personal_btn: "Contato pessoal: nunca mais vai para o Claude e a conversa "
                                "continua não lida. Em item pessoal, desfaz a marcação.",
             self.urgency_btn: "Insere no texto os locais de atendimento de urgência "

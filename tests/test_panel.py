@@ -600,3 +600,15 @@ def test_panel_splitter_sizes_remembered(qtbot, make_panel, tmp_path):
     qtbot.waitExposed(q)
     s = q.splitter.sizes()
     assert s[0] > s[1] > s[2]
+
+
+def test_aulas_section_on_top_only_when_present(qtbot, panel_with_fakes, fakes):
+    p = panel_with_fakes
+    do_triage(qtbot, p)
+    assert p.queue.topLevelItem(0).text(0) == "Simples (4)"  # sem aulas: seção oculta
+    item = select(p, "Bia")
+    p.move_current("aulas")
+    assert item.group == "aulas"
+    assert p.queue.topLevelItem(0).text(0) == "Aulas e contratos (1)"
+    assert p.queue.topLevelItem(1).text(0) == "Simples (3)"
+    assert not p.editor.isReadOnly()  # tem rascunho editável

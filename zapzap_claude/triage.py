@@ -12,7 +12,7 @@ from .store import PersonalContacts
 _PHONE_TITLE = re.compile(r"[\d\s+\-().]+")
 _LONG_DIGITS = re.compile(r"\d(?:[\s\-().]*\d){7,}")
 _WEEKDAYS = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
-_ORDER = {"simples": 0, "rascunho": 1, "manual": 2}
+_ORDER = {"aulas": 0, "simples": 1, "rascunho": 2, "manual": 3}
 
 
 def _strip_accents(s: str) -> str:

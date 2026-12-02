@@ -27,7 +27,7 @@ def test_command_is_isolated():
 def test_schema_requires_all_fields():
     props = TRIAGE_SCHEMA["properties"]["itens"]["items"]
     assert set(props["required"]) == set(props["properties"])
-    assert props["properties"]["grupo"]["enum"] == ["simples", "rascunho", "manual"]
+    assert props["properties"]["grupo"]["enum"] == ["aulas", "simples", "rascunho", "manual"]
 
 
 def test_parse_structured_and_result_fallback():

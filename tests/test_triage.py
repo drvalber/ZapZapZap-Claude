@@ -101,6 +101,23 @@ def test_order_simples_rascunho_manual(env):
     assert items[-1].draft == ""
 
 
+def test_aulas_come_first_and_keep_draft(env):
+    personal, k = env
+    chats = [chat("A"), chat("B"), chat("C")]
+    results = [res("Contato 1", "simples", "y"), res("Contato 2", "manual"),
+               res("Contato 3", "aulas", "Recebi o contrato, vou ler e retorno.")]
+    items = triage(chats, personal, k, run=make_run(results))
+    assert [i.ref.title for i in items] == ["C", "A", "B"]
+    assert items[0].group == "aulas" and items[0].draft.startswith("Recebi")
+
+
+def test_aulas_with_unknown_number_stays_aulas_with_note(env):
+    personal, k = env
+    items = triage([chat("A")], personal, k,
+                   run=make_run([res("Contato 1", "aulas", "Ligue 31 99999-0000")]))
+    assert items[0].group == "aulas" and items[0].note == "informação não está no arquivo"
+
+
 def test_missing_item_becomes_manual(env):
     personal, k = env
     items = triage([chat("A"), chat("B")], personal, k, run=make_run([res("Contato 1", "simples", "x")]))

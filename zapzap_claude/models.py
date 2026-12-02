@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from typing import Literal
 
-Group = Literal["simples", "rascunho", "manual"]
+Group = Literal["aulas", "simples", "rascunho", "manual"]
 
 
 @dataclass

@@ -8,7 +8,7 @@ _ITEM = {
     "type": "object",
     "properties": {
         "id": {"type": "string"},
-        "grupo": {"type": "string", "enum": ["simples", "rascunho", "manual"]},
+        "grupo": {"type": "string", "enum": ["aulas", "simples", "rascunho", "manual"]},
         "resumo": {"type": "string"},
         "rascunho": {"type": "string"},
         "motivo": {"type": "string"},
